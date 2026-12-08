@@ -29,6 +29,7 @@ export interface Product {
   price: number;
   cost: number;
   one_time_cost: number;
+  material_cost: number;
   cumulative_cost_quantity?: number | null;
   cumulative_cost_amount?: number | null;
   discount_price: number;
@@ -175,6 +176,7 @@ export interface ProductCreateInput {
   price: number;
   cost: number;
   one_time_cost: number;
+  material_cost: number;
   cumulative_cost_quantity?: number | null;
   cumulative_cost_amount?: number | null;
   discount_price: number;

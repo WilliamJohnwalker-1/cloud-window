@@ -248,8 +248,8 @@ Before committing:
 
 ## RELEASE NOTES
 
-- Current mobile baseline: `v2.2.24`
-- Current web baseline: `v1.3.26`
+- Current mobile baseline: `v2.2.25`
+- Current web baseline: `v1.3.27`
 - Latest business-date alignment wave: 双端供货单新增业务日期录入；订单页与报表中供货单+结算单时间筛选统一优先 `order_date`，历史空值回退 `created_at` 对应日期；供货单卡片创建时间改弱化展示（有业务日期时默认不展示）
 - Order split baseline: 手动建单 = `distribution`（折扣价 + 5倍数）；收款台扫码建单 = `retail`（零售价 + 粒度1 + 支付链路）
 - Payment integration status: Web 已接入，真实支付联调/回归 **pending**
@@ -288,6 +288,7 @@ Before committing:
 - Latest cashier+auth+knowledge-base hotfix: Web 收银台建单新增云窗 active 店铺缓存/预热并移除关键路径 `fetchStores` 阻塞；`createRetailOrders` 返回订单草稿并让收银台先进入可收款态，`fetchOrderDetail` 改异步补充（不再作为建单后强阻塞依赖）；移动端会话恢复新增 invalid refresh token 识别与本地 `signOut({ scope: 'local' })` 清理，前后台轮询与 TOKEN_REFRESH_FAILED 事件统一兜底；知识库悬浮球修复 hooks 顺序问题并重做拖拽手势判定，恢复自由拖动与点击打开稳定性。
 - Latest mobile error-localization wave: 移动端统一新增客户端报错中文归一化（含登录、商品、库存、订单、报表、财务、个人页与知识库入口），将常见英文网络/鉴权/权限错误映射为中文提示，避免用户侧出现 `Network request failed` 等英文报错直出。
 - Latest mobile supabase-connectivity wave: 增加移动端 Supabase 代理优先链路（`https://pay.yunchuang888888.com/supabase`）并新增网络错误回退直连策略；Worker 新增 `/supabase/*` 透明转发，绕开部分网络环境下 `*.supabase.co` 连接重置导致的登录失败。
+- Latest v9.3 material-cost + purchase-delete-reversal wave: 新增 `migrate-v9.3-purchase-delete-reversal-and-material-cost.sql`（`products.material_cost` 字段、一次性成本+辅料成本联动成本重算触发器、已确认进货删单库存日志补齐与采购成本负向红冲、删单后累计成本重算）；双端商品新增/编辑补齐辅料成本维护；订单/未到货时间口径继续收口为“业务日期优先（东八区默认当天）”；双端库存页补齐店铺维度实时订阅刷新。
 - v2.1.5 changelog should be treated as a merged block: avatar library/feedback optimization + search box/layout stability optimization + release pipeline hardening.
 - Worker publish strategy: **do not manually deploy from local workflow**; code is synced via repository automation.
 - Android build release flow:

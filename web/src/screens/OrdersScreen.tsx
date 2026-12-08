@@ -14,6 +14,12 @@ type OrderFilter = 'all' | 'pending' | 'accepted';
 type StatsRange = 'day' | 'week' | 'month' | 'year' | 'all' | 'range';
 type RefundViewFilter = 'all' | 'revenue' | 'refunded';
 
+const getTodayBusinessDate = (): string => {
+  const now = new Date();
+  const utc8 = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  return utc8.toISOString().slice(0, 10);
+};
+
 interface CartDraftItem {
   quantity: number;
   isSample: boolean;
@@ -112,13 +118,13 @@ export const OrdersScreen: React.FC = () => {
   const [selectedFilterCityId, setSelectedFilterCityId] = useState<string | null>(null);
   const [selectedFilterStoreId, setSelectedFilterStoreId] = useState<string | null>(null);
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
-  const [distributionOrderDate, setDistributionOrderDate] = useState('');
+  const [distributionOrderDate, setDistributionOrderDate] = useState(getTodayBusinessDate());
   const [returnStoreId, setReturnStoreId] = useState<string | null>(null);
-  const [returnOrderDate, setReturnOrderDate] = useState('');
+  const [returnOrderDate, setReturnOrderDate] = useState(getTodayBusinessDate());
   const [showSettlementModal, setShowSettlementModal] = useState(false);
   const [externalOrderFormVisible, setExternalOrderFormVisible] = useState(false);
   const [settlementStoreId, setSettlementStoreId] = useState<string | null>(null);
-  const [settlementOrderDate, setSettlementOrderDate] = useState('');
+  const [settlementOrderDate, setSettlementOrderDate] = useState(getTodayBusinessDate());
   const [settlementCart, setSettlementCart] = useState<Map<string, number>>(new Map());
   const [returnCart, setReturnCart] = useState<Map<string, number>>(new Map());
   const [returnSearchKeyword, setReturnSearchKeyword] = useState('');
@@ -378,30 +384,40 @@ export const OrdersScreen: React.FC = () => {
 
   const filteredPurchaseOrders = useMemo(() => {
     let result = purchaseOrders;
-
-    if (filter === 'pending') {
-      result = result.filter((order) => order.status !== 'delivered');
-    } else if (filter === 'accepted') {
-      result = result.filter((order) => order.status === 'delivered');
-    }
-
     if (selectedFilterProvinceId) {
       result = result.filter((order) => {
         const province = orderCityProvinceMap.get(order.city_id || '') || getProvinceForCity(order.city_name || '');
         return selectedFilterProvinceId === '未知省份' ? !province : province === selectedFilterProvinceId;
       });
     }
-
     if (selectedFilterCityId) {
       result = result.filter((order) => order.city_id === selectedFilterCityId);
     }
-
     if (selectedFilterStoreId) {
       result = result.filter((order) => order.store_id === selectedFilterStoreId);
     }
-
-    return result.filter((order) => matchesStatsRange(resolvePurchaseOrderFilterDate(order)));
-  }, [filter, matchesStatsRange, orderCityProvinceMap, purchaseOrders, resolvePurchaseOrderFilterDate, selectedFilterCityId, selectedFilterProvinceId, selectedFilterStoreId]);
+    return result
+      .filter((order) => matchesStatsRange(resolvePurchaseOrderFilterDate(order)))
+      .slice()
+      .sort((left, right) => {
+        const leftPending = left.status !== 'delivered';
+        const rightPending = right.status !== 'delivered';
+        if (leftPending !== rightPending) {
+          return leftPending ? -1 : 1;
+        }
+        const leftTime = new Date(resolvePurchaseOrderFilterDate(left)).getTime();
+        const rightTime = new Date(resolvePurchaseOrderFilterDate(right)).getTime();
+        return rightTime - leftTime;
+      });
+  }, [
+    matchesStatsRange,
+    orderCityProvinceMap,
+    purchaseOrders,
+    resolvePurchaseOrderFilterDate,
+    selectedFilterCityId,
+    selectedFilterProvinceId,
+    selectedFilterStoreId,
+  ]);
 
   const revenueOrders = useMemo(() => {
     return filteredOrders.filter((order) => {
@@ -462,19 +478,25 @@ export const OrdersScreen: React.FC = () => {
     const startIndex = (currentPage - 1) * pageSize;
     return filteredPurchaseOrders.slice(startIndex, startIndex + pageSize);
   }, [currentPage, filteredPurchaseOrders]);
+  const filteredUndeliveredItems = useMemo(() => {
+    return undeliveredItems.filter((item) => {
+      if (!item.ordered_at) return true;
+      return matchesStatsRange(item.ordered_at);
+    });
+  }, [matchesStatsRange, undeliveredItems]);
 
   const pagedUndeliveredItems = useMemo(() => {
     const startIndex = (currentPage - 1) * pageSize;
-    return undeliveredItems.slice(startIndex, startIndex + pageSize);
-  }, [currentPage, undeliveredItems]);
+    return filteredUndeliveredItems.slice(startIndex, startIndex + pageSize);
+  }, [currentPage, filteredUndeliveredItems]);
 
   const totalPages = useMemo(() => {
     if (selectedOrderKind === 'purchase') {
-      const sourceLength = showUndeliveredOnly ? undeliveredItems.length : filteredPurchaseOrders.length;
+      const sourceLength = showUndeliveredOnly ? filteredUndeliveredItems.length : filteredPurchaseOrders.length;
       return Math.max(1, Math.ceil(sourceLength / pageSize));
     }
     return Math.max(1, Math.ceil(filteredOrders.length / pageSize));
-  }, [filteredOrders.length, filteredPurchaseOrders.length, selectedOrderKind, showUndeliveredOnly, undeliveredItems.length]);
+  }, [filteredOrders.length, filteredPurchaseOrders.length, filteredUndeliveredItems.length, selectedOrderKind, showUndeliveredOnly]);
 
   const handlePageJump = useCallback(() => {
     const parsedPage = Number.parseInt(manualPageInput, 10);
@@ -1615,7 +1637,7 @@ export const OrdersScreen: React.FC = () => {
         isSample: item.isSample,
       })),
       selectedStoreId,
-      distributionOrderDate || undefined,
+      distributionOrderDate || getTodayBusinessDate(),
     );
     if (result.error) {
       setPageNotice({ type: 'error', text: `下单失败：${result.error.message}` });
@@ -1626,7 +1648,7 @@ export const OrdersScreen: React.FC = () => {
     setSearchKeyword('');
     setShowCreateModal(false);
     setSelectedStoreId(null);
-    setDistributionOrderDate('');
+    setDistributionOrderDate(getTodayBusinessDate());
     setPageNotice({ type: 'success', text: '订单已创建' });
   };
 
@@ -1667,7 +1689,7 @@ export const OrdersScreen: React.FC = () => {
     }));
 
     setSubmittingSettlementOrder(true);
-    const { error } = await createSettlementOrder(settlementStoreId, items, settlementOrderDate || undefined);
+    const { error } = await createSettlementOrder(settlementStoreId, items, settlementOrderDate || getTodayBusinessDate());
     setSubmittingSettlementOrder(false);
 
     if (error) {
@@ -1677,7 +1699,7 @@ export const OrdersScreen: React.FC = () => {
 
     setSettlementCart(new Map());
     setSettlementStoreId(null);
-    setSettlementOrderDate('');
+    setSettlementOrderDate(getTodayBusinessDate());
     setSearchKeyword('');
     setShowSettlementModal(false);
     setPageNotice({ type: 'success', text: '结算订单已创建' });
@@ -1734,7 +1756,7 @@ export const OrdersScreen: React.FC = () => {
     const { error } = await returnStoreInventoryToWarehouse(
       returnStoreId,
       Array.from(returnCart.entries()).map(([productId, quantity]) => ({ productId, quantity })),
-      returnOrderDate || undefined,
+      returnOrderDate || getTodayBusinessDate(),
     );
     setSubmittingReturnOrder(false);
 
@@ -1745,7 +1767,7 @@ export const OrdersScreen: React.FC = () => {
 
     setReturnCart(new Map());
     setReturnStoreId(null);
-    setReturnOrderDate('');
+    setReturnOrderDate(getTodayBusinessDate());
     setReturnSearchKeyword('');
     setShowReturnModal(false);
     setPageNotice({ type: 'success', text: '退货已回总仓' });
@@ -1866,7 +1888,7 @@ export const OrdersScreen: React.FC = () => {
               onClick={() => {
                 setSettlementStoreId(null);
                 setSettlementCart(new Map());
-                setSettlementOrderDate('');
+                setSettlementOrderDate(getTodayBusinessDate());
                 setSearchKeyword('');
                 setShowSettlementModal(true);
               }}
@@ -1880,7 +1902,7 @@ export const OrdersScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setDistributionOrderDate('');
+                setDistributionOrderDate(getTodayBusinessDate());
                 setShowCreateModal(true);
               }}
               className="bg-tech-gradient px-5 py-2.5 rounded-xl font-bold flex items-center space-x-2 shadow-neon hover:scale-[1.02] transition-all"
@@ -1894,7 +1916,7 @@ export const OrdersScreen: React.FC = () => {
               type="button"
               onClick={() => {
                 setReturnStoreId(null);
-                setReturnOrderDate('');
+                setReturnOrderDate(getTodayBusinessDate());
                 setReturnCart(new Map());
                 setReturnSearchKeyword('');
                 setShowReturnModal(true);
@@ -2088,7 +2110,7 @@ export const OrdersScreen: React.FC = () => {
               </div>
               <p className="text-xs text-white/60">
                 {showUndeliveredOnly
-                  ? `未到货商品 ${undeliveredItems.length} 条`
+                  ? `未到货商品 ${filteredUndeliveredItems.length} 条`
                   : `进货单 ${filteredPurchaseOrders.length} 条`}
               </p>
             </div>
@@ -2097,7 +2119,7 @@ export const OrdersScreen: React.FC = () => {
               <div className="space-y-3">
                 {loadingUndeliveredItems ? (
                   <div className="bg-white/5 border border-white/10 rounded-2xl p-6 text-sm text-white/60">正在加载未到货数据...</div>
-                ) : undeliveredItems.length === 0 ? (
+                ) : filteredUndeliveredItems.length === 0 ? (
                   <div className="bg-white/5 border border-white/10 rounded-2xl p-6 text-sm text-white/60">暂无未到货商品</div>
                 ) : (
                   pagedUndeliveredItems.map((row) => (
@@ -2106,7 +2128,8 @@ export const OrdersScreen: React.FC = () => {
                         <p className="font-semibold">{row.product_name}</p>
                         <p className="text-xs text-white/60">已下单 {row.days_since_ordered} 天</p>
                       </div>
-                      <p className="text-sm text-white/70">下单数量：{row.ordered_quantity}</p>
+                      <p className="text-sm text-white/70">下单数量：{row.ordered_quantity}（单号 #{row.purchase_order_no}）</p>
+                      <p className="text-sm text-white/70">业务日期：{row.order_business_date || '-'}</p>
                       <p className="text-sm text-white/70">配送店铺：{row.store_name}</p>
                       <p className="text-sm text-white/70">到货地址：{row.store_address}</p>
                     </div>
@@ -2598,7 +2621,7 @@ export const OrdersScreen: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setShowCreateModal(false);
-                  setDistributionOrderDate('');
+                  setDistributionOrderDate(getTodayBusinessDate());
                 }}
                 className="p-2 rounded-lg bg-white/10 text-white/60 hover:text-white"
               >
@@ -2781,7 +2804,7 @@ export const OrdersScreen: React.FC = () => {
                 onClick={() => {
                   setShowReturnModal(false);
                   setReturnStoreId(null);
-                  setReturnOrderDate('');
+                  setReturnOrderDate(getTodayBusinessDate());
                   setReturnCart(new Map());
                   setReturnSearchKeyword('');
                 }}
@@ -2976,7 +2999,7 @@ export const OrdersScreen: React.FC = () => {
                   setShowSettlementModal(false);
                   setSettlementStoreId(null);
                   setSettlementCart(new Map());
-                  setSettlementOrderDate('');
+                  setSettlementOrderDate(getTodayBusinessDate());
                   setSearchKeyword('');
                 }}
                 className="p-2 rounded-lg bg-white/10 text-white/60 hover:text-white"
