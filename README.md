@@ -17,6 +17,7 @@
 
 - 商品新增字段：
   - `one_time_cost`（一次性成本，元）
+  - `material_cost`（辅料成本，元）
   - `discount_price`（默认折扣价，元）
 - 管理员可按“分销商 + 商品”配置差异折扣价（`distributor_product_prices`）
 - 分销商端隐藏成本与库存相关敏感信息
@@ -44,9 +45,9 @@
 
 - 销售报表概览显示：零售总价、订单数量（不再显示"总收入(折扣)"）
 - 利润口径：
-  - 总成本 = `销售数量 * unit_cost + 一次性成本`
-  - `unit_cost`/`one_time_cost` 在读单时优先引用 `products.cost` / `products.one_time_cost`（历史报表按当前成本重算）
-  - 一次性成本按商品聚合维度仅计一次，避免重复叠加
+  - 总成本 = `销售数量 * unit_cost + 一次性成本 + 辅料成本`
+  - `unit_cost`/`one_time_cost`/`material_cost` 在读单时优先引用 `products.cost` / `products.one_time_cost` / `products.material_cost`（历史报表按当前成本重算）
+  - 一次性成本与辅料成本按商品聚合维度仅计一次，避免重复叠加
 - 利润报表支持导出：Excel / PDF
 
 ### 7) 条码与入库/出库
@@ -166,6 +167,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 65. 执行 `supabase/migrate-v9.0-settlement-confirm-and-cost-autocalc.sql`
 66. 执行 `supabase/migrate-v9.1-return-order-date-and-store-log-hardening.sql`
 67. 执行 `supabase/migrate-v9.2-order-items-cost-physical-cutover.sql`
+68. 执行 `supabase/migrate-v9.3-purchase-delete-reversal-and-material-cost.sql`
 
 #### 旧项目升级（v1 -> v2）
 
@@ -236,6 +238,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 65. 执行 `supabase/migrate-v9.0-settlement-confirm-and-cost-autocalc.sql`
 66. 执行 `supabase/migrate-v9.1-return-order-date-and-store-log-hardening.sql`
 67. 执行 `supabase/migrate-v9.2-order-items-cost-physical-cutover.sql`
+68. 执行 `supabase/migrate-v9.3-purchase-delete-reversal-and-material-cost.sql`
 
 #### 省份字段历史数据补齐（推荐）
 
@@ -251,7 +254,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 npx expo start
 ```
 
-### 5. 启动 Web 端（v1.3.26）
+### 5. 启动 Web 端（v1.3.27）
 
 ```bash
 npm run web:v2
@@ -444,6 +447,22 @@ curl -I https://yunchuang888888.com/mobile/download/latest.apk
 - 计划区已收口（`web-cashier-xiaohongshu`、`v7-upgrade-batch` 已完成，当前无进行中自动续跑计划）
 
 ## 更新日志
+
+### Mobile v2.2.25 (2026-12-08) - 辅料成本上线 + 业务日期排序收口 + 库存实时刷新
+
+- 商品模型新增 `material_cost`（辅料成本）字段，移动端商品新增/编辑支持维护辅料成本。
+- 进货与商品成本公式升级：商品成本重算按 `(累计成本 + 一次性成本 + 辅料成本) / 累计数量`，并在一次性成本/辅料成本变更时自动触发重算。
+- 订单与未到货时间口径收口：业务日期为空默认填入东八区当天；排序与未到货计算统一优先按业务日期（历史空值回退 `created_at`），未到货进货单保持置顶。
+- 库存页面实时刷新增强：接入按店铺维度的 Realtime 订阅，其他管理员变更库存后无需手动刷新即可同步。
+
+### Web v1.3.27 (2026-12-08) - 辅料成本上线 + 进货删单红冲补齐 + 置顶入口
+
+- Web 商品新增/编辑支持维护 `material_cost`（辅料成本），并与移动端字段口径保持一致。
+- 新增迁移 `supabase/migrate-v9.3-purchase-delete-reversal-and-material-cost.sql`：
+  - 增加 `products.material_cost` 字段；
+  - 已确认进货单删除补齐库存回滚日志（`inventory_logs`）与采购成本负向红冲（`financial_transactions`）；
+  - 删除进货单后按商品重算累计成本与成本单价。
+- 订单页右上角新增“置顶”按钮，方便长数据列表快速回到顶部。
 
 ### Mobile v2.2.24 (2026-10-15) - Supabase 连接代理与网络回退
 
