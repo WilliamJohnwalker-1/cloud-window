@@ -7,7 +7,24 @@ import { useSupplierStore } from '../store/useSupplierStore';
 import { getProvinceForCity } from '../utils/provinceMapping';
 
 export const InventoryScreen: React.FC = () => {
-  const { user, cities, products, updateInventoryByProduct, updateInventoryMinQuantityByProduct, updateStoreInventoryByProduct, inboundStockByBarcode, createPurchaseOrderV2, inventoryLogs, stores, storeInventory, fetchStores, fetchStoreInventory, fetchInventoryLogs } = useAppStore();
+  const {
+    user,
+    cities,
+    products,
+    updateInventoryByProduct,
+    updateInventoryMinQuantityByProduct,
+    updateStoreInventoryByProduct,
+    inboundStockByBarcode,
+    createPurchaseOrderV2,
+    inventoryLogs,
+    stores,
+    storeInventory,
+    fetchStores,
+    fetchStoreInventory,
+    fetchInventoryLogs,
+    subscribeInventoryRealtime,
+    unsubscribeInventoryRealtime,
+  } = useAppStore();
   const [showLogs, setShowLogs] = React.useState(false);
   const [editingProductId, setEditingProductId] = React.useState<string | null>(null);
   const [editingQuantityText, setEditingQuantityText] = React.useState('');
@@ -69,6 +86,15 @@ export const InventoryScreen: React.FC = () => {
       fetchStoreInventory(selectedStoreId);
     }
   }, [viewMode, selectedStoreId, fetchStoreInventory]);
+
+  React.useEffect(() => {
+    if (!isAdminOrManager) return;
+
+    subscribeInventoryRealtime(viewMode === 'store' ? selectedStoreId : null);
+    return () => {
+      unsubscribeInventoryRealtime();
+    };
+  }, [isAdminOrManager, selectedStoreId, subscribeInventoryRealtime, unsubscribeInventoryRealtime, viewMode]);
 
   React.useEffect(() => {
     if (!showPurchaseModal || !canPurchase) return;

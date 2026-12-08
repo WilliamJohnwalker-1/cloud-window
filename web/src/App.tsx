@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Search } from 'lucide-react';
+import { ArrowUpToLine, Bell, Search } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { FinanceScreen } from './screens/FinanceScreen';
 import { InventoryScreen } from './screens/InventoryScreen';
@@ -332,6 +332,16 @@ function App() {
           </div>
 
           <div className="flex items-center space-x-6">
+            <button
+              type="button"
+              onClick={() => {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-3 py-2 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors text-sm flex items-center gap-2"
+            >
+              <ArrowUpToLine size={16} />
+              <span>置顶</span>
+            </button>
             <div ref={searchRef} className="relative group">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-white/20 group-focus-within:text-accent transition-colors" size={18} />
               <input
