@@ -289,6 +289,7 @@ Before committing:
 - Latest mobile error-localization wave: 移动端统一新增客户端报错中文归一化（含登录、商品、库存、订单、报表、财务、个人页与知识库入口），将常见英文网络/鉴权/权限错误映射为中文提示，避免用户侧出现 `Network request failed` 等英文报错直出。
 - Latest mobile supabase-connectivity wave: 增加移动端 Supabase 代理优先链路（`https://pay.yunchuang888888.com/supabase`）并新增网络错误回退直连策略；Worker 新增 `/supabase/*` 透明转发，绕开部分网络环境下 `*.supabase.co` 连接重置导致的登录失败。
 - Latest v9.3 material-cost + purchase-delete-reversal wave: 新增 `migrate-v9.3-purchase-delete-reversal-and-material-cost.sql`（`products.material_cost` 字段、一次性成本+辅料成本联动成本重算触发器、已确认进货删单库存日志补齐与采购成本负向红冲、删单后累计成本重算）；双端商品新增/编辑补齐辅料成本维护；订单/未到货时间口径继续收口为“业务日期优先（东八区默认当天）”；双端库存页补齐店铺维度实时订阅刷新。
+- Latest v2.2.25/v1.3.27 patch wave: 修复 v9.3 迁移函数中对 `order_items.unit_cost` 已删列的回写（避免确认到货时报 `column unit_cost does not exist`）；Web 置顶入口从顶部按钮改为右下角浮动按钮，支持下滑后一键回顶。
 - v2.1.5 changelog should be treated as a merged block: avatar library/feedback optimization + search box/layout stability optimization + release pipeline hardening.
 - Worker publish strategy: **do not manually deploy from local workflow**; code is synced via repository automation.
 - Android build release flow:
