@@ -68,9 +68,8 @@ BEGIN
         updated_at = NOW()
     WHERE p.id = p_product_id;
 
-    UPDATE public.order_items oi
-    SET unit_cost = v_new_product_cost
-    WHERE oi.product_id = p_product_id;
+    -- v9.2 已物理删列 order_items.unit_cost/one_time_cost，
+    -- 此处不再回写 order_items，仅维护 products 成本口径。
   ELSE
     UPDATE public.products p
     SET cumulative_cost_quantity = 0,
