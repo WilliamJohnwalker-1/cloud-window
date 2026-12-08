@@ -34,6 +34,8 @@ export default function InventoryScreen() {
     fetchCities,
     fetchStores,
     fetchStoreInventory,
+    subscribeInventoryRealtime,
+    unsubscribeInventoryRealtime,
     inventoryLogs,
     fetchInventoryLogs,
     updateInventory,
@@ -53,6 +55,8 @@ export default function InventoryScreen() {
       fetchCities: state.fetchCities,
       fetchStores: state.fetchStores,
       fetchStoreInventory: state.fetchStoreInventory,
+      subscribeInventoryRealtime: state.subscribeInventoryRealtime,
+      unsubscribeInventoryRealtime: state.unsubscribeInventoryRealtime,
       inventoryLogs: state.inventoryLogs,
       fetchInventoryLogs: state.fetchInventoryLogs,
       updateInventory: state.updateInventory,
@@ -125,6 +129,15 @@ export default function InventoryScreen() {
       fetchStoreInventory(selectedStoreId);
     }
   }, [viewMode, selectedStoreId, fetchStoreInventory]);
+
+  useEffect(() => {
+    if (!isAdminOrManager) return;
+
+    subscribeInventoryRealtime(viewMode === 'store' ? selectedStoreId : null);
+    return () => {
+      unsubscribeInventoryRealtime();
+    };
+  }, [isAdminOrManager, selectedStoreId, subscribeInventoryRealtime, unsubscribeInventoryRealtime, viewMode]);
 
   useEffect(() => {
     if (!purchaseModalVisible) return;

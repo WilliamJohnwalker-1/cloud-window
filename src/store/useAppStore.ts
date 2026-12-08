@@ -156,6 +156,7 @@ interface ProductRow {
   price?: number | string | null;
   cost?: number | string | null;
   one_time_cost?: number | string | null;
+  material_cost?: number | string | null;
   cumulative_cost_quantity?: number | string | null;
   cumulative_cost_amount?: number | string | null;
   discount_price?: number | string | null;
@@ -463,6 +464,13 @@ const isMissingRpcFunction = (error: RpcErrorLike | null): boolean => {
     || message.includes('could not find the function');
 };
 
+type StoreInventoryChangePayload = {
+  store_id?: string | null;
+};
+
+let inventoryRealtimeChannel: ReturnType<typeof supabase.channel> | null = null;
+let inventoryRealtimeStoreId: string | null = null;
+
 interface AppState {
   user: Profile | null;
   cities: City[];
@@ -500,6 +508,8 @@ interface AppState {
   fetchProducts: () => Promise<void>;
   fetchInventory: () => Promise<void>;
   fetchInventoryLogs: (storeId?: string | null) => Promise<void>;
+  subscribeInventoryRealtime: (storeId?: string | null) => void;
+  unsubscribeInventoryRealtime: () => void;
   fetchOrders: (startDate?: string, endDate?: string) => Promise<void>;
   fetchDistributors: () => Promise<void>;
   fetchStores: () => Promise<void>;
@@ -598,6 +608,9 @@ interface AppState {
   fetchUndeliveredItems: () => Promise<Array<{
     item_id: string;
     purchase_order_id: string;
+    purchase_order_no: string;
+    order_business_date: string | null;
+    ordered_at: string;
     product_name: string;
     ordered_quantity: number;
     store_name: string;
@@ -1316,6 +1329,7 @@ export const useAppStore = create<AppState>()(
             throw error;
           }
         } finally {
+          get().unsubscribeInventoryRealtime();
           set({
             user: null,
             cities: [],
@@ -1400,6 +1414,7 @@ export const useAppStore = create<AppState>()(
               price: Number(p.price || 0),
               cost: Number(p.cost || 0),
               one_time_cost: Number(p.one_time_cost || 0),
+              material_cost: Number(p.material_cost || 0),
               cumulative_cost_quantity: p.cumulative_cost_quantity !== undefined && p.cumulative_cost_quantity !== null
                 ? Number(p.cumulative_cost_quantity)
                 : null,
@@ -1473,6 +1488,58 @@ export const useAppStore = create<AppState>()(
           }));
           set({ inventoryLogs: mapped });
         }
+      },
+
+      subscribeInventoryRealtime: (storeId) => {
+        const { user } = get();
+        if (!user) return;
+        if (!(user.role === 'admin' || user.role === 'super_admin' || user.role === 'inventory_manager')) {
+          return;
+        }
+
+        const nextStoreId = storeId ?? null;
+        if (inventoryRealtimeChannel && inventoryRealtimeStoreId === nextStoreId) {
+          return;
+        }
+
+        if (inventoryRealtimeChannel) {
+          void supabase.removeChannel(inventoryRealtimeChannel);
+          inventoryRealtimeChannel = null;
+        }
+
+        inventoryRealtimeStoreId = nextStoreId;
+        inventoryRealtimeChannel = supabase
+          .channel(`mobile-inventory-realtime-${user.id}-${nextStoreId || 'main'}`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory' }, () => {
+            void get().fetchProducts();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'store_inventory' }, (payload) => {
+            const changedStoreId = (payload.new as StoreInventoryChangePayload | null)?.store_id
+              ?? (payload.old as StoreInventoryChangePayload | null)?.store_id
+              ?? null;
+
+            if (inventoryRealtimeStoreId) {
+              if (changedStoreId && changedStoreId !== inventoryRealtimeStoreId) {
+                return;
+              }
+              void get().fetchStoreInventory(inventoryRealtimeStoreId);
+              return;
+            }
+
+            void get().fetchProducts();
+          })
+          .subscribe();
+      },
+
+      unsubscribeInventoryRealtime: () => {
+        if (!inventoryRealtimeChannel) {
+          inventoryRealtimeStoreId = null;
+          return;
+        }
+
+        void supabase.removeChannel(inventoryRealtimeChannel);
+        inventoryRealtimeChannel = null;
+        inventoryRealtimeStoreId = null;
       },
 
 
@@ -2052,6 +2119,7 @@ export const useAppStore = create<AppState>()(
             ...product,
             cost: unitCost,
             one_time_cost: Number(product.one_time_cost || 0),
+            material_cost: Number(product.material_cost || 0),
             cumulative_cost_quantity: Number.isNaN(Number(cumulativeCostQuantity)) ? 0 : cumulativeCostQuantity,
             cumulative_cost_amount: Number.isNaN(Number(cumulativeCostAmount)) ? 0 : cumulativeCostAmount,
             discount_price: Number(product.discount_price || product.price),
@@ -2106,6 +2174,7 @@ export const useAppStore = create<AppState>()(
           const payload = {
             ...updates,
             cost: updates.cost !== undefined ? Number(updates.cost) || null : updates.cost,
+            material_cost: updates.material_cost !== undefined ? Number(updates.material_cost || 0) : updates.material_cost,
             cumulative_cost_quantity: updates.cumulative_cost_quantity !== undefined
               ? (Number.isNaN(Number(cumulativeCostQuantity)) ? null : cumulativeCostQuantity)
               : updates.cumulative_cost_quantity,
@@ -3215,6 +3284,7 @@ export const useAppStore = create<AppState>()(
             products(name),
             purchase_orders!inner(
               created_at,
+              order_date,
               stores(name,address)
             )
           `)
@@ -3230,17 +3300,20 @@ export const useAppStore = create<AppState>()(
           products?: { name?: string | null } | Array<{ name?: string | null }> | null;
           purchase_orders?: {
             created_at?: string | null;
+            order_date?: string | null;
             stores?: { name?: string | null; address?: string | null } | Array<{ name?: string | null; address?: string | null }> | null;
           } | Array<{
             created_at?: string | null;
+            order_date?: string | null;
             stores?: { name?: string | null; address?: string | null } | Array<{ name?: string | null; address?: string | null }> | null;
           }> | null;
         }>).map((row) => {
           const productData = pickFirstRelation(row.products);
           const orderData = pickFirstRelation(row.purchase_orders);
           const storeData = pickFirstRelation(orderData?.stores);
-          const createdAt = orderData?.created_at || null;
-          const createdTime = createdAt ? new Date(createdAt).getTime() : NaN;
+          const businessDate = orderData?.order_date?.trim() || null;
+          const orderedAt = businessDate ? `${businessDate}T00:00:00` : (orderData?.created_at || '');
+          const createdTime = orderedAt ? new Date(orderedAt).getTime() : NaN;
           const daysSinceOrdered = Number.isFinite(createdTime)
             ? Math.max(0, Math.floor((Date.now() - createdTime) / (24 * 60 * 60 * 1000)))
             : 0;
@@ -3248,6 +3321,9 @@ export const useAppStore = create<AppState>()(
           return {
             item_id: row.id,
             purchase_order_id: row.purchase_order_id,
+            purchase_order_no: row.purchase_order_id.slice(0, 8),
+            order_business_date: businessDate,
+            ordered_at: orderedAt,
             product_name: productData?.name || '未知商品',
             ordered_quantity: Number(row.ordered_quantity || 0),
             store_name: storeData?.name || '未指定店铺',

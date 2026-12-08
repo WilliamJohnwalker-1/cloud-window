@@ -38,6 +38,12 @@ interface CartItem {
 
 type StatsRange = 'day' | 'week' | 'month' | 'year' | 'all' | 'range';
 
+const getTodayBusinessDate = (): string => {
+  const now = new Date();
+  const utc8 = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  return utc8.toISOString().slice(0, 10);
+};
+
 export default function OrdersScreen() {
   const pageSize = 20;
   const {
@@ -83,6 +89,9 @@ export default function OrdersScreen() {
   const [undeliveredItems, setUndeliveredItems] = useState<Array<{
     item_id: string;
     purchase_order_id: string;
+    purchase_order_no: string;
+    order_business_date: string | null;
+    ordered_at: string;
     product_name: string;
     ordered_quantity: number;
     store_name: string;
@@ -112,11 +121,11 @@ export default function OrdersScreen() {
   const [submittingOutbound, setSubmittingOutbound] = useState(false);
   const [retailModalVisible, setRetailModalVisible] = useState(false);
   const [retailStoreId, setRetailStoreId] = useState<string | null>(null);
-  const [distributionOrderDate, setDistributionOrderDate] = useState('');
-  const [settlementOrderDate, setSettlementOrderDate] = useState('');
+  const [distributionOrderDate, setDistributionOrderDate] = useState(getTodayBusinessDate());
+  const [settlementOrderDate, setSettlementOrderDate] = useState(getTodayBusinessDate());
   const [returnModalVisible, setReturnModalVisible] = useState(false);
   const [returnStoreId, setReturnStoreId] = useState<string | null>(null);
-  const [returnOrderDate, setReturnOrderDate] = useState('');
+  const [returnOrderDate, setReturnOrderDate] = useState(getTodayBusinessDate());
   const [returnCart, setReturnCart] = useState<Map<string, number>>(new Map());
   const [returnSearchText, setReturnSearchText] = useState('');
   const [submittingReturnOrder, setSubmittingReturnOrder] = useState(false);
@@ -499,7 +508,18 @@ export default function OrdersScreen() {
         return shortId.includes(lowerSearch) || storeName.includes(lowerSearch);
       });
     }
-    return list;
+    return list
+      .slice()
+      .sort((left, right) => {
+        const leftPending = left.status !== 'delivered';
+        const rightPending = right.status !== 'delivered';
+        if (leftPending !== rightPending) {
+          return leftPending ? -1 : 1;
+        }
+        const leftDate = left.order_date?.trim() ? `${left.order_date}T00:00:00` : left.created_at;
+        const rightDate = right.order_date?.trim() ? `${right.order_date}T00:00:00` : right.created_at;
+        return new Date(rightDate).getTime() - new Date(leftDate).getTime();
+      });
   }, [rangedPurchaseOrders, searchText]);
 
   const monthlyProductStats = useMemo(() => {
@@ -726,7 +746,7 @@ export default function OrdersScreen() {
       isSample: item.isSample,
     }));
 
-    const { error } = await createBatchOrders(items, orderModalStoreId, distributionOrderDate || undefined);
+    const { error } = await createBatchOrders(items, orderModalStoreId, distributionOrderDate || getTodayBusinessDate());
     if (error) {
       Toast.show({ type: 'error', text1: '错误', text2: getErrorMessageZh(error) });
       return;
@@ -734,7 +754,7 @@ export default function OrdersScreen() {
 
     Toast.show({ type: 'success', text1: '成功', text2: '订单已创建（本次购物车合并为一条订单）' });
     clearCart();
-    setDistributionOrderDate('');
+    setDistributionOrderDate(getTodayBusinessDate());
     setModalSearchText('');
     setModalVisible(false);
   };
@@ -847,7 +867,7 @@ export default function OrdersScreen() {
 
   const resetSettlementForm = () => {
     setRetailStoreId(null);
-    setSettlementOrderDate('');
+    setSettlementOrderDate(getTodayBusinessDate());
     setRetailCart(new Map());
     setRetailQtyInputMode(new Map());
     setRetailQtyEditingKey(null);
@@ -856,7 +876,7 @@ export default function OrdersScreen() {
 
   const resetReturnForm = () => {
     setReturnStoreId(null);
-    setReturnOrderDate('');
+    setReturnOrderDate(getTodayBusinessDate());
     setReturnCart(new Map());
     setReturnSearchText('');
   };
@@ -916,7 +936,7 @@ export default function OrdersScreen() {
     const { error } = await returnStoreInventoryToWarehouse(
       returnStoreId,
       Array.from(returnCart.entries()).map(([productId, quantity]) => ({ productId, quantity })),
-      returnOrderDate || undefined,
+      returnOrderDate || getTodayBusinessDate(),
     );
     setSubmittingReturnOrder(false);
 
@@ -1272,17 +1292,23 @@ export default function OrdersScreen() {
     const startIndex = (currentPage - 1) * pageSize;
     return displayPurchaseOrders.slice(startIndex, startIndex + pageSize);
   }, [currentPage, displayPurchaseOrders]);
+  const filteredUndeliveredItems = useMemo(() => {
+    return undeliveredItems.filter((item) => {
+      if (!item.ordered_at) return true;
+      return matchesStatsRange(item.ordered_at);
+    });
+  }, [matchesStatsRange, undeliveredItems]);
   const pagedUndeliveredItems = useMemo(() => {
     const startIndex = (currentPage - 1) * pageSize;
-    return undeliveredItems.slice(startIndex, startIndex + pageSize);
-  }, [currentPage, undeliveredItems]);
+    return filteredUndeliveredItems.slice(startIndex, startIndex + pageSize);
+  }, [currentPage, filteredUndeliveredItems]);
   const totalPages = useMemo(() => {
     if (selectedOrderKind === 'purchase') {
-      const sourceLength = showUndeliveredOnly ? undeliveredItems.length : displayPurchaseOrders.length;
+      const sourceLength = showUndeliveredOnly ? filteredUndeliveredItems.length : displayPurchaseOrders.length;
       return Math.max(1, Math.ceil(sourceLength / pageSize));
     }
     return Math.max(1, Math.ceil(filteredOrders.length / pageSize));
-  }, [displayPurchaseOrders.length, filteredOrders.length, selectedOrderKind, showUndeliveredOnly, undeliveredItems.length]);
+  }, [displayPurchaseOrders.length, filteredOrders.length, filteredUndeliveredItems.length, selectedOrderKind, showUndeliveredOnly]);
   const totalRetail = selectedOrderKind === 'purchase'
     ? purchaseTotals.retail
     : summaryOrders.reduce((sum, o) => sum + Number(o.total_retail_amount || 0), 0);
@@ -1720,7 +1746,7 @@ export default function OrdersScreen() {
             <TouchableOpacity
               onPress={() => {
                 setModalSearchText('');
-                setDistributionOrderDate('');
+                setDistributionOrderDate(getTodayBusinessDate());
                 setModalVisible(true);
               }}
               activeOpacity={0.85}
@@ -1961,9 +1987,10 @@ export default function OrdersScreen() {
               renderItem={({ item }) => (
                 <View style={[styles.orderCard, { backgroundColor: theme.surface }] }>
                   <Text style={[styles.orderId, { color: theme.textPrimary }]}>{item.product_name}</Text>
-                  <Text style={[styles.orderMeta, { color: theme.textSecondary, marginTop: 6 }]}>下单数量：{item.ordered_quantity}</Text>
+                  <Text style={[styles.orderMeta, { color: theme.textSecondary, marginTop: 6 }]}>下单数量：{item.ordered_quantity}（单号 #{item.purchase_order_no}）</Text>
                   <Text style={[styles.orderMeta, { color: theme.textSecondary }]}>配送店铺：{item.store_name || '未指定'}</Text>
                   <Text style={[styles.orderMeta, { color: theme.textSecondary }]}>到货地址：{item.store_address || '-'}</Text>
+                  <Text style={[styles.orderMeta, { color: theme.textSecondary }]}>业务日期：{item.order_business_date || '-'}</Text>
                   <Text style={[styles.orderMeta, { color: theme.textSecondary }]}>已下单 {item.days_since_ordered} 天</Text>
                 </View>
               )}
@@ -2006,7 +2033,7 @@ export default function OrdersScreen() {
         />
       )}
 
-      {((selectedOrderKind === 'purchase' && (showUndeliveredOnly ? undeliveredItems.length > 0 : displayPurchaseOrders.length > 0))
+      {((selectedOrderKind === 'purchase' && (showUndeliveredOnly ? filteredUndeliveredItems.length > 0 : displayPurchaseOrders.length > 0))
         || (selectedOrderKind !== 'purchase' && filteredOrders.length > 0)) && (
         <View style={styles.paginationRow}> 
           <TouchableOpacity
@@ -2286,7 +2313,7 @@ export default function OrdersScreen() {
           <View style={[styles.modalContent, { backgroundColor: theme.surface }] }>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>新建分销订单（合并为单条）</Text>
-              <TouchableOpacity onPress={() => { clearCart(); setModalSearchText(''); setDistributionOrderDate(''); setModalVisible(false); }}>
+              <TouchableOpacity onPress={() => { clearCart(); setModalSearchText(''); setDistributionOrderDate(getTodayBusinessDate()); setModalVisible(false); }}>
                 <Text style={styles.modalClose}>关闭</Text>
               </TouchableOpacity>
             </View>

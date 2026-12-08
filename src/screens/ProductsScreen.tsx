@@ -101,6 +101,7 @@ export default function ProductsScreen() {
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
   const [oneTimeCost, setOneTimeCost] = useState('');
+  const [materialCost, setMaterialCost] = useState('');
   const [cumulativeCostQuantity, setCumulativeCostQuantity] = useState('');
   const [cumulativeCostAmount, setCumulativeCostAmount] = useState('');
   const [sku, setSku] = useState('');
@@ -189,6 +190,7 @@ export default function ProductsScreen() {
     setPrice('');
     setCost('');
     setOneTimeCost('');
+    setMaterialCost('');
     setCumulativeCostQuantity('');
     setCumulativeCostAmount('');
     setSku('');
@@ -216,6 +218,7 @@ export default function ProductsScreen() {
     setPrice(product.price.toString());
     setCost(product.cost?.toString() || '');
     setOneTimeCost(product.one_time_cost?.toString() || '');
+    setMaterialCost(product.material_cost?.toString() || '');
     setCumulativeCostQuantity(product.cumulative_cost_quantity !== undefined && product.cumulative_cost_quantity !== null ? product.cumulative_cost_quantity.toString() : '');
     setCumulativeCostAmount(product.cumulative_cost_amount !== undefined && product.cumulative_cost_amount !== null ? product.cumulative_cost_amount.toString() : '');
     setSku(product.sku || '');
@@ -251,6 +254,7 @@ export default function ProductsScreen() {
       price: parseFloat(price),
       cost: parseFloat(cost) || 0,
       one_time_cost: parseFloat(oneTimeCost) || 0,
+      material_cost: parseFloat(materialCost) || 0,
       cumulative_cost_quantity: parsedCumulativeCostQuantity,
       cumulative_cost_amount: parsedCumulativeCostAmount,
       discount_price: parseFloat(price) || 0,
@@ -621,6 +625,16 @@ export default function ProductsScreen() {
                       style={[styles.input, styles.fieldInput, { backgroundColor: theme.surfaceSecondary, color: theme.textPrimary }]}
                       value={oneTimeCost}
                       onChangeText={setOneTimeCost}
+                      keyboardType="numeric"
+                      placeholderTextColor={theme.textTertiary}
+                    />
+                  </View>
+                  <View style={styles.fieldRow}>
+                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>辅料成本(元)</Text>
+                    <TextInput
+                      style={[styles.input, styles.fieldInput, { backgroundColor: theme.surfaceSecondary, color: theme.textPrimary }]}
+                      value={materialCost}
+                      onChangeText={setMaterialCost}
                       keyboardType="numeric"
                       placeholderTextColor={theme.textTertiary}
                     />
