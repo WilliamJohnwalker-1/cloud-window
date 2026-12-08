@@ -58,6 +58,7 @@ function App() {
   const [searchKeyword, setSearchKeyword] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const notifRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLDivElement | null>(null);
 
@@ -172,6 +173,16 @@ function App() {
     };
     document.addEventListener('mousedown', onClickOutside);
     return () => document.removeEventListener('mousedown', onClickOutside);
+  }, []);
+
+  useEffect(() => {
+    const handleScroll = (): void => {
+      setShowScrollTop(window.scrollY > 320);
+    };
+
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
   const unreadNotifications = useMemo(() => notifications.filter((item) => !item.is_read), [notifications]);
@@ -332,16 +343,6 @@ function App() {
           </div>
 
           <div className="flex items-center space-x-6">
-            <button
-              type="button"
-              onClick={() => {
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="px-3 py-2 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors text-sm flex items-center gap-2"
-            >
-              <ArrowUpToLine size={16} />
-              <span>置顶</span>
-            </button>
             <div ref={searchRef} className="relative group">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-white/20 group-focus-within:text-accent transition-colors" size={18} />
               <input
@@ -458,6 +459,18 @@ function App() {
       </main>
 
       <KnowledgeBasePanel />
+
+      <button
+        type="button"
+        onClick={() => {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        className={`fixed right-8 bottom-8 z-50 px-3 py-2 rounded-full border border-white/20 bg-black/60 backdrop-blur text-white shadow-lg hover:bg-black/75 transition-all duration-200 flex items-center gap-2 ${showScrollTop ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-3 pointer-events-none'}`}
+        aria-label="一键置顶"
+      >
+        <ArrowUpToLine size={16} />
+        <span className="text-sm">置顶</span>
+      </button>
     </div>
   );
 }
