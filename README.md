@@ -455,6 +455,7 @@ curl -I https://yunchuang888888.com/mobile/download/latest.apk
 - 订单与未到货时间口径收口：业务日期为空默认填入东八区当天；排序与未到货计算统一优先按业务日期（历史空值回退 `created_at`），未到货进货单保持置顶。
 - 库存页面实时刷新增强：接入按店铺维度的 Realtime 订阅，其他管理员变更库存后无需手动刷新即可同步。
 - 补丁（同版本）：修复确认到货链路报错 `column "unit_cost" of relation "order_items" does not exist`（v9.3 迁移函数移除对已删列的回写）。
+- 补丁（同版本）：供货单列表排序改为业务日期优先（`order_date`），缺失时回退 `created_at`，与筛选口径一致。
 
 ### Web v1.3.27 (2026-12-08) - 辅料成本上线 + 进货删单红冲补齐 + 置顶入口
 
@@ -465,6 +466,7 @@ curl -I https://yunchuang888888.com/mobile/download/latest.apk
   - 删除进货单后按商品重算累计成本与成本单价。
 - 订单页右上角新增“置顶”按钮，方便长数据列表快速回到顶部。
 - 补丁（同版本）：置顶交互改为右下角浮动按钮，页面下滑后可一键回到顶部。
+- 补丁（同版本）：供货单列表排序改为业务日期优先（`order_date`），缺失时回退 `created_at`，与筛选口径一致。
 
 ### Mobile v2.2.24 (2026-10-15) - Supabase 连接代理与网络回退
 
