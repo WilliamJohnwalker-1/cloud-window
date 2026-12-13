@@ -491,8 +491,21 @@ export default function OrdersScreen() {
         return shortId.includes(lowerSearch) || storeName.includes(lowerSearch);
       });
     }
+    if (selectedOrderKind === 'distribution') {
+      return list
+        .slice()
+        .sort((left, right) => {
+          const leftTime = new Date(resolveOrderFilterDate(left)).getTime();
+          const rightTime = new Date(resolveOrderFilterDate(right)).getTime();
+          if (rightTime !== leftTime) {
+            return rightTime - leftTime;
+          }
+          return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+        });
+    }
+
     return list;
-  }, [rangedOrders, searchText]);
+  }, [rangedOrders, resolveOrderFilterDate, searchText, selectedOrderKind]);
 
   const rangedPurchaseOrders = useMemo(() => {
     return filteredPurchaseOrders.filter((order) => matchesStatsRange(resolvePurchaseOrderFilterDate(order)));

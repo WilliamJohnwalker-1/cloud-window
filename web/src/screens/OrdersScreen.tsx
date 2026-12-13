@@ -370,8 +370,23 @@ export const OrdersScreen: React.FC = () => {
         return refundViewFilter === 'refunded' ? isRefundedOrder : !isRefundedOrder;
       });
     }
-    return result
+    const rangedResult = result
       .filter((order) => matchesStatsRange(resolveOrderFilterDate(order)));
+
+    if (selectedOrderKind === 'distribution') {
+      return rangedResult
+        .slice()
+        .sort((left, right) => {
+          const leftTime = new Date(resolveOrderFilterDate(left)).getTime();
+          const rightTime = new Date(resolveOrderFilterDate(right)).getTime();
+          if (rightTime !== leftTime) {
+            return rightTime - leftTime;
+          }
+          return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+        });
+    }
+
+    return rangedResult;
   }, [baseOrders, matchesStatsRange, orderCityProvinceMap, refundViewFilter, resolveOrderFilterDate, selectedFilterCityId, selectedFilterProvinceId, selectedFilterStoreId, selectedOrderKind]);
 
   const resolvePurchaseOrderFilterDate = useCallback((order: PurchaseOrder): string => {
