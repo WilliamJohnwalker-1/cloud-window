@@ -224,7 +224,7 @@ const isAdminOrManager = user?.role === 'admin' || user?.role === 'inventory_man
 Execute in Supabase SQL Editor (paste SQL content, not file path):
 
 **New project:**
-41. migrate-v6.0-foundation.sql -> 42. migrate-v6.1-finance.sql -> 43. migrate-v6.2-knowledge-base.sql -> 44. migrate-v6.3-finance-integration.sql -> 45. migrate-v6.4-financial-backfill.sql -> 46. migrate-v6.5-inventory-slow-moving-alert.sql -> 47. migrate-v6.6-inventory-log-completion.sql -> 48. migrate-v6.7-refund-reversal-backfill.sql -> 49. migrate-v6.8-retail-income-category-normalization.sql -> 50. migrate-v7.0-store-invoice-fields.sql -> 51. migrate-v7.1-finance-city-binding.sql -> 52. migrate-v7.2-purchase-order-separation.sql -> 53. migrate-v7.3-retail-single-pool-and-log-completion.sql -> 54. migrate-v7.4-store-invoice-contact-fields.sql -> 55. migrate-v7.5-external-channel-orders.sql -> 56. migrate-v8.0-product-dev-and-order-date.sql -> 57. migrate-v8.1-product-dev-pinned.sql -> 58. migrate-v8.2-yunchuang-purchase-all-cities.sql -> 59. migrate-v8.3-inventory-conflict-constraints.sql -> 60. migrate-v8.4-purchase-order-total-and-finance-pagination.sql -> 61. migrate-v8.5-purchase-delete-cumulative-cost-rollback.sql -> 62. migrate-v8.6-product-dev-logistics-stage.sql -> 63. migrate-v8.7-purchase-line-total-model.sql -> 64. migrate-v8.8-return-order-kind-and-delete-wrapper.sql -> 65. migrate-v9.0-settlement-confirm-and-cost-autocalc.sql -> 66. migrate-v9.1-return-order-date-and-store-log-hardening.sql -> 67. migrate-v9.2-order-items-cost-physical-cutover.sql
+41. migrate-v6.0-foundation.sql -> 42. migrate-v6.1-finance.sql -> 43. migrate-v6.2-knowledge-base.sql -> 44. migrate-v6.3-finance-integration.sql -> 45. migrate-v6.4-financial-backfill.sql -> 46. migrate-v6.5-inventory-slow-moving-alert.sql -> 47. migrate-v6.6-inventory-log-completion.sql -> 48. migrate-v6.7-refund-reversal-backfill.sql -> 49. migrate-v6.8-retail-income-category-normalization.sql -> 50. migrate-v7.0-store-invoice-fields.sql -> 51. migrate-v7.1-finance-city-binding.sql -> 52. migrate-v7.2-purchase-order-separation.sql -> 53. migrate-v7.3-retail-single-pool-and-log-completion.sql -> 54. migrate-v7.4-store-invoice-contact-fields.sql -> 55. migrate-v7.5-external-channel-orders.sql -> 56. migrate-v8.0-product-dev-and-order-date.sql -> 57. migrate-v8.1-product-dev-pinned.sql -> 58. migrate-v8.2-yunchuang-purchase-all-cities.sql -> 59. migrate-v8.3-inventory-conflict-constraints.sql -> 60. migrate-v8.4-purchase-order-total-and-finance-pagination.sql -> 61. migrate-v8.5-purchase-delete-cumulative-cost-rollback.sql -> 62. migrate-v8.6-product-dev-logistics-stage.sql -> 63. migrate-v8.7-purchase-line-total-model.sql -> 64. migrate-v8.8-return-order-kind-and-delete-wrapper.sql -> 65. migrate-v9.0-settlement-confirm-and-cost-autocalc.sql -> 66. migrate-v9.1-return-order-date-and-store-log-hardening.sql -> 67. migrate-v9.2-order-items-cost-physical-cutover.sql -> 68. migrate-v9.3-purchase-delete-reversal-and-material-cost.sql -> 69. migrate-v9.4-settlement-receipt-amount-and-note.sql
 
 **Upgrade v1->v2:**
 1. migrate-v2.sql -> 2-64 same as above
@@ -248,8 +248,8 @@ Before committing:
 
 ## RELEASE NOTES
 
-- Current mobile baseline: `v2.2.25`
-- Current web baseline: `v1.3.27`
+- Current mobile baseline: `v2.2.26`
+- Current web baseline: `v1.3.28`
 - Latest business-date alignment wave: 双端供货单新增业务日期录入；订单页与报表中供货单+结算单时间筛选统一优先 `order_date`，历史空值回退 `created_at` 对应日期；供货单卡片创建时间改弱化展示（有业务日期时默认不展示）
 - Order split baseline: 手动建单 = `distribution`（折扣价 + 5倍数）；收款台扫码建单 = `retail`（零售价 + 粒度1 + 支付链路）
 - Payment integration status: Web 已接入，真实支付联调/回归 **pending**
@@ -290,6 +290,7 @@ Before committing:
 - Latest mobile supabase-connectivity wave: 增加移动端 Supabase 代理优先链路（`https://pay.yunchuang888888.com/supabase`）并新增网络错误回退直连策略；Worker 新增 `/supabase/*` 透明转发，绕开部分网络环境下 `*.supabase.co` 连接重置导致的登录失败。
 - Latest v9.3 material-cost + purchase-delete-reversal wave: 新增 `migrate-v9.3-purchase-delete-reversal-and-material-cost.sql`（`products.material_cost` 字段、一次性成本+辅料成本联动成本重算触发器、已确认进货删单库存日志补齐与采购成本负向红冲、删单后累计成本重算）；双端商品新增/编辑补齐辅料成本维护；订单/未到货时间口径继续收口为“业务日期优先（东八区默认当天）”；双端库存页补齐店铺维度实时订阅刷新。
 - Latest v2.2.25/v1.3.27 patch wave: 修复 v9.3 迁移函数中对 `order_items.unit_cost` 已删列的回写（避免确认到货时报 `column unit_cost does not exist`）；Web 置顶入口从顶部按钮改为右下角浮动按钮，支持下滑后一键回顶。
+- Latest v2.2.26/v1.3.28 settlement-receipt wave: 新增 `migrate-v9.4-settlement-receipt-amount-and-note.sql`（结算单金额/备注维护 RPC + 到账确认 RPC）；双端结算建单补齐“备注（选填）”；双端结算改单支持维护实际到账金额并可备注差值原因；结算单卡片支持直接展示备注；结算单排序改为“未到账优先置顶，已到账按业务日期优先（空值回退 created_at）”；结算确认文案统一为“确认到账”。
 - v2.1.5 changelog should be treated as a merged block: avatar library/feedback optimization + search box/layout stability optimization + release pipeline hardening.
 - Worker publish strategy: **do not manually deploy from local workflow**; code is synced via repository automation.
 - Android build release flow:

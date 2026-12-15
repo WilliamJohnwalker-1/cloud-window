@@ -168,6 +168,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 66. 执行 `supabase/migrate-v9.1-return-order-date-and-store-log-hardening.sql`
 67. 执行 `supabase/migrate-v9.2-order-items-cost-physical-cutover.sql`
 68. 执行 `supabase/migrate-v9.3-purchase-delete-reversal-and-material-cost.sql`
+69. 执行 `supabase/migrate-v9.4-settlement-receipt-amount-and-note.sql`
 
 #### 旧项目升级（v1 -> v2）
 
@@ -239,6 +240,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 66. 执行 `supabase/migrate-v9.1-return-order-date-and-store-log-hardening.sql`
 67. 执行 `supabase/migrate-v9.2-order-items-cost-physical-cutover.sql`
 68. 执行 `supabase/migrate-v9.3-purchase-delete-reversal-and-material-cost.sql`
+69. 执行 `supabase/migrate-v9.4-settlement-receipt-amount-and-note.sql`
 
 #### 省份字段历史数据补齐（推荐）
 
@@ -254,7 +256,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 npx expo start
 ```
 
-### 5. 启动 Web 端（v1.3.27）
+### 5. 启动 Web 端（v1.3.28）
 
 ```bash
 npm run web:v2
@@ -447,6 +449,20 @@ curl -I https://yunchuang888888.com/mobile/download/latest.apk
 - 计划区已收口（`web-cashier-xiaohongshu`、`v7-upgrade-batch` 已完成，当前无进行中自动续跑计划）
 
 ## 更新日志
+
+### Mobile v2.2.26 (2026-12-15) - 结算到账链路补齐（备注/金额/到账排序）
+
+- 结算建单弹窗底部新增“备注（选填）”输入，支持在创建时写入结算备注。
+- 结算单支持维护“实际到账金额”（可与商品结算总额不同），用于活动折扣等差异场景。
+- 结算单列表卡片支持直接展示备注，无需进入详情即可查看。
+- 结算单确认按钮文案统一为“确认到账”，并将结算单排序升级为“未到账优先置顶；已到账按业务日期优先（空值回退 created_at）”。
+- 新增迁移：`supabase/migrate-v9.4-settlement-receipt-amount-and-note.sql`（结算金额/备注更新 RPC + 到账确认 RPC）。
+
+### Web v1.3.28 (2026-12-15) - 结算到账链路补齐（备注/金额/到账排序）
+
+- 结算建单与结算改单新增“实际到账金额（选填）+ 备注（选填）”输入，并在有金额差值时提供差值提示。
+- 结算单卡片新增备注直出，订单总额优先展示实际到账金额。
+- 结算单操作按钮统一为“确认到账”；列表排序升级为“未到账优先置顶，已到账按业务日期优先（空值回退 created_at）”。
 
 ### Mobile v2.2.25 (2026-12-08) - 辅料成本上线 + 业务日期排序收口 + 库存实时刷新
 
