@@ -126,6 +126,8 @@ export const OrdersScreen: React.FC = () => {
   const [settlementStoreId, setSettlementStoreId] = useState<string | null>(null);
   const [settlementOrderDate, setSettlementOrderDate] = useState(getTodayBusinessDate());
   const [settlementCart, setSettlementCart] = useState<Map<string, number>>(new Map());
+  const [settlementAmountInput, setSettlementAmountInput] = useState('');
+  const [settlementNoteInput, setSettlementNoteInput] = useState('');
   const [returnCart, setReturnCart] = useState<Map<string, number>>(new Map());
   const [returnSearchKeyword, setReturnSearchKeyword] = useState('');
   const [submittingReturnOrder, setSubmittingReturnOrder] = useState(false);
@@ -172,6 +174,8 @@ export const OrdersScreen: React.FC = () => {
   const [submittingModify, setSubmittingModify] = useState(false);
   const [editSettlementTarget, setEditSettlementTarget] = useState<(typeof orders)[number] | null>(null);
   const [editSettlementCart, setEditSettlementCart] = useState<Map<string, number>>(new Map());
+  const [editSettlementAmountInput, setEditSettlementAmountInput] = useState('');
+  const [editSettlementNoteInput, setEditSettlementNoteInput] = useState('');
   const [submittingEditSettlement, setSubmittingEditSettlement] = useState(false);
   const [confirmSettlementTarget, setConfirmSettlementTarget] = useState<(typeof orders)[number] | null>(null);
   const [submittingConfirmSettlement, setSubmittingConfirmSettlement] = useState(false);
@@ -236,9 +240,20 @@ export const OrdersScreen: React.FC = () => {
   const getOrderStatusLabel = (order: (typeof orders)[number]): string => {
     if (order.order_kind === 'purchase') return order.status === 'accepted' ? '已到货' : '待到货';
     if (order.order_kind === 'external') return order.status === 'accepted' ? '已签收' : '待签收';
-    if (order.order_kind === 'settlement') return order.status === 'accepted' ? '已确认' : '未确认';
+    if (order.order_kind === 'settlement') return order.confirmed_at ? '已到账' : '未到账';
     return order.status === 'accepted' ? '已接单' : '待处理';
   };
+
+  const getSettlementDisplayAmount = useCallback((order: (typeof orders)[number]): number => {
+    if (order.order_kind !== 'settlement') {
+      return Number(order.total_discount_amount || 0);
+    }
+    const paymentAmount = Number(order.payment_amount || 0);
+    if (Number.isFinite(paymentAmount) && paymentAmount > 0) {
+      return paymentAmount;
+    }
+    return Number(order.total_discount_amount || 0);
+  }, []);
 
   const getPurchaseStatusLabel = (status: PurchaseOrder['status']): string => {
     if (status === 'delivered') return '已到货';
@@ -377,6 +392,24 @@ export const OrdersScreen: React.FC = () => {
       return rangedResult
         .slice()
         .sort((left, right) => {
+          const leftTime = new Date(resolveOrderFilterDate(left)).getTime();
+          const rightTime = new Date(resolveOrderFilterDate(right)).getTime();
+          if (rightTime !== leftTime) {
+            return rightTime - leftTime;
+          }
+          return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+        });
+    }
+
+    if (selectedOrderKind === 'settlement') {
+      return rangedResult
+        .slice()
+        .sort((left, right) => {
+          const leftUnreceived = !left.confirmed_at;
+          const rightUnreceived = !right.confirmed_at;
+          if (leftUnreceived !== rightUnreceived) {
+            return leftUnreceived ? -1 : 1;
+          }
           const leftTime = new Date(resolveOrderFilterDate(left)).getTime();
           const rightTime = new Date(resolveOrderFilterDate(right)).getTime();
           if (rightTime !== leftTime) {
@@ -1703,8 +1736,16 @@ export const OrdersScreen: React.FC = () => {
       quantity,
     }));
 
+    const parsedAmount = settlementAmountInput.trim() ? Number(settlementAmountInput) : undefined;
+
     setSubmittingSettlementOrder(true);
-    const { error } = await createSettlementOrder(settlementStoreId, items, settlementOrderDate || getTodayBusinessDate());
+    const { error } = await createSettlementOrder(
+      settlementStoreId,
+      items,
+      settlementOrderDate || getTodayBusinessDate(),
+      parsedAmount,
+      settlementNoteInput,
+    );
     setSubmittingSettlementOrder(false);
 
     if (error) {
@@ -1715,6 +1756,8 @@ export const OrdersScreen: React.FC = () => {
     setSettlementCart(new Map());
     setSettlementStoreId(null);
     setSettlementOrderDate(getTodayBusinessDate());
+    setSettlementAmountInput('');
+    setSettlementNoteInput('');
     setSearchKeyword('');
     setShowSettlementModal(false);
     setPageNotice({ type: 'success', text: '结算订单已创建' });
@@ -1743,8 +1786,10 @@ export const OrdersScreen: React.FC = () => {
       quantity,
     }));
 
+    const parsedAmount = editSettlementAmountInput.trim() ? Number(editSettlementAmountInput) : undefined;
+
     setSubmittingEditSettlement(true);
-    const { error } = await editSettlementOrder(editSettlementTarget.id, items);
+    const { error } = await editSettlementOrder(editSettlementTarget.id, items, parsedAmount, editSettlementNoteInput);
     setSubmittingEditSettlement(false);
 
     if (error) {
@@ -1754,6 +1799,8 @@ export const OrdersScreen: React.FC = () => {
 
     setEditSettlementCart(new Map());
     setEditSettlementTarget(null);
+    setEditSettlementAmountInput('');
+    setEditSettlementNoteInput('');
     setPageNotice({ type: 'success', text: '结算单已修改' });
   };
 
@@ -1904,6 +1951,8 @@ export const OrdersScreen: React.FC = () => {
                 setSettlementStoreId(null);
                 setSettlementCart(new Map());
                 setSettlementOrderDate(getTodayBusinessDate());
+                setSettlementAmountInput('');
+                setSettlementNoteInput('');
                 setSearchKeyword('');
                 setShowSettlementModal(true);
               }}
@@ -2305,13 +2354,16 @@ export const OrdersScreen: React.FC = () => {
                     {order.order_kind === 'settlement' ? (
                       <div className={`flex items-center space-x-1 ${order.confirmed_at ? 'text-green-400/80' : 'text-orange-300/80'}`}>
                         <span>
-                          确认收款时间：{order.confirmed_at ? new Date(order.confirmed_at).toLocaleString() : '待确认'}
+                          到账时间：{order.confirmed_at ? new Date(order.confirmed_at).toLocaleString() : '待到账'}
                         </span>
                       </div>
                     ) : null}
                     <div className="flex items-center space-x-1"><MapPin size={12} /><span>{order.city_name || '-'}</span></div>
                     <div className="flex items-center space-x-1"><Store size={12} /><span>配送店铺：{order.store_name || '未指定店铺'}</span></div>
                     <div className="flex items-center space-x-1"><span>分销商：{order.distributor_store || order.distributor_email || '-'}</span></div>
+                    {order.order_kind === 'settlement' && order.payment_note ? (
+                      <div className="flex items-center space-x-1"><span>备注：{order.payment_note}</span></div>
+                    ) : null}
                     {order.order_kind === 'external' && order.external_order_no && (
                       <button
                         type="button"
@@ -2331,7 +2383,7 @@ export const OrdersScreen: React.FC = () => {
 
               <div className="text-right space-y-2">
                 <p className="text-[10px] text-white/40 uppercase font-bold tracking-widest">订单总额</p>
-                <p className="text-2xl font-black text-white">¥{order.total_discount_amount}</p>
+                <p className="text-2xl font-black text-white">¥{getSettlementDisplayAmount(order).toFixed(2)}</p>
                 {order.status === 'pending' && order.order_kind !== 'purchase' && order.order_kind !== 'external' && order.order_kind !== 'settlement' && (user?.role === 'admin' || user?.role === 'super_admin') && (
                   <button
                     type="button"
@@ -2354,7 +2406,7 @@ export const OrdersScreen: React.FC = () => {
                     onClick={() => setConfirmSettlementTarget(order)}
                     className="px-3 py-1.5 rounded-lg bg-green-500/20 text-green-400 border border-green-500/30 text-xs font-bold"
                   >
-                    确认收款
+                    确认到账
                   </button>
                 )}
                 {order.status === 'pending' && order.order_kind === 'external' && canCreateExternalOrder && (
@@ -2452,6 +2504,8 @@ export const OrdersScreen: React.FC = () => {
                       const initialCart = new Map<string, number>();
                       resolvedOrder.items.forEach((i) => initialCart.set(i.product_id, Number(i.quantity || 0)));
                       setEditSettlementCart(initialCart);
+                      setEditSettlementAmountInput(getSettlementDisplayAmount(resolvedOrder).toFixed(2));
+                      setEditSettlementNoteInput(resolvedOrder.payment_note || '');
                     }}
                     className="px-2.5 py-1.5 rounded-lg border border-blue-400/30 bg-blue-500/20 text-blue-100 hover:bg-blue-500/30 text-xs font-bold inline-flex items-center gap-1"
                   >
@@ -3015,6 +3069,8 @@ export const OrdersScreen: React.FC = () => {
                   setSettlementStoreId(null);
                   setSettlementCart(new Map());
                   setSettlementOrderDate(getTodayBusinessDate());
+                  setSettlementAmountInput('');
+                  setSettlementNoteInput('');
                   setSearchKeyword('');
                 }}
                 className="p-2 rounded-lg bg-white/10 text-white/60 hover:text-white"
@@ -3143,12 +3199,36 @@ export const OrdersScreen: React.FC = () => {
                     {settlementCart.size === 0 && <p className="text-sm text-white/40">暂无商品</p>}
                   </div>
 
-                  <div className="mt-auto pt-4 border-t border-white/10 space-y-1 text-sm">
-                    <div className="flex justify-between"><span className="text-white/60">商品总数</span><span>{Array.from(settlementCart.values()).reduce((sum, qty) => sum + qty, 0)}</span></div>
-                    <div className="flex justify-between"><span className="text-white/60">结算总额</span><span className="text-accent font-bold">¥{settlementTotalAmount.toFixed(2)}</span></div>
-                  </div>
+                <div className="mt-auto pt-4 border-t border-white/10 space-y-1 text-sm">
+                  <div className="flex justify-between"><span className="text-white/60">商品总数</span><span>{Array.from(settlementCart.values()).reduce((sum, qty) => sum + qty, 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-white/60">结算总额</span><span className="text-accent font-bold">¥{settlementTotalAmount.toFixed(2)}</span></div>
+                </div>
 
-                  <button
+                <div className="mt-3 space-y-2">
+                  <input
+                    type="text"
+                    value={settlementAmountInput}
+                    onChange={(event) => setSettlementAmountInput(event.target.value.replace(/[^0-9.]/g, ''))}
+                    placeholder="实际到账金额（选填，不填按结算总额）"
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2"
+                  />
+                  {(() => {
+                    const amount = Number(settlementAmountInput);
+                    if (!settlementAmountInput.trim() || !Number.isFinite(amount)) return null;
+                    const diff = Number((amount - settlementTotalAmount).toFixed(2));
+                    if (diff === 0) return null;
+                    return <p className="text-xs text-amber-200">金额差值：{diff > 0 ? '+' : ''}{diff.toFixed(2)} 元（建议在备注里说明）</p>;
+                  })()}
+                  <textarea
+                    value={settlementNoteInput}
+                    onChange={(event) => setSettlementNoteInput(event.target.value)}
+                    placeholder="备注（选填，可填写结算门店/差值原因）"
+                    rows={3}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2"
+                  />
+                </div>
+
+                <button
                     type="button"
                     onClick={() => {
                       void handleCreateSettlementOrder();
@@ -3190,8 +3270,8 @@ export const OrdersScreen: React.FC = () => {
                 {detailOrder.order_date && <div className="bg-white/5 rounded-xl px-4 py-3"><span className="text-white/50">业务日期：</span>{detailOrder.order_date}</div>}
                 {detailOrder.order_kind === 'settlement' && (
                   <div className="bg-white/5 rounded-xl px-4 py-3">
-                    <span className="text-white/50">确认收款时间：</span>
-                    {detailOrder.confirmed_at ? new Date(detailOrder.confirmed_at).toLocaleString() : '待确认'}
+                    <span className="text-white/50">到账时间：</span>
+                    {detailOrder.confirmed_at ? new Date(detailOrder.confirmed_at).toLocaleString() : '待到账'}
                   </div>
                 )}
                 <div className="bg-white/5 rounded-xl px-4 py-3"><span className="text-white/50">下单时间：</span>{new Date(detailOrder.created_at).toLocaleString()}</div>
@@ -3597,6 +3677,8 @@ export const OrdersScreen: React.FC = () => {
                 onClick={() => {
                   setEditSettlementTarget(null);
                   setEditSettlementCart(new Map());
+                  setEditSettlementAmountInput('');
+                  setEditSettlementNoteInput('');
                   setSearchKeyword('');
                 }}
                 className="p-2 rounded-lg bg-white/10 text-white/60 hover:text-white"
@@ -3709,6 +3791,30 @@ export const OrdersScreen: React.FC = () => {
                   <div className="flex justify-between"><span className="text-white/60">结算总额</span><span className="text-accent font-bold">¥{editSettlementTotalAmount.toFixed(2)}</span></div>
                 </div>
 
+                <div className="mt-3 space-y-2">
+                  <input
+                    type="text"
+                    value={editSettlementAmountInput}
+                    onChange={(event) => setEditSettlementAmountInput(event.target.value.replace(/[^0-9.]/g, ''))}
+                    placeholder="实际到账金额（选填，不填按结算总额）"
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2"
+                  />
+                  {(() => {
+                    const amount = Number(editSettlementAmountInput);
+                    if (!editSettlementAmountInput.trim() || !Number.isFinite(amount)) return null;
+                    const diff = Number((amount - editSettlementTotalAmount).toFixed(2));
+                    if (diff === 0) return null;
+                    return <p className="text-xs text-amber-200">金额差值：{diff > 0 ? '+' : ''}{diff.toFixed(2)} 元（建议在备注里说明）</p>;
+                  })()}
+                  <textarea
+                    value={editSettlementNoteInput}
+                    onChange={(event) => setEditSettlementNoteInput(event.target.value)}
+                    placeholder="备注（选填，可填写结算门店/差值原因）"
+                    rows={3}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2"
+                  />
+                </div>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -3728,7 +3834,7 @@ export const OrdersScreen: React.FC = () => {
         <div className="fixed inset-0 bg-black/70 z-[96] flex items-center justify-center p-4 overflow-y-auto">
           <div className="w-full max-w-md bg-[#121217] border border-white/10 rounded-3xl p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold">确认收款</h3>
+              <h3 className="text-lg font-bold">确认到账</h3>
               <button
                 type="button"
                 onClick={() => {
@@ -3742,7 +3848,7 @@ export const OrdersScreen: React.FC = () => {
               </button>
             </div>
             <p className="text-sm text-white/70">
-              请确认是否将结算单 #{confirmSettlementTarget.id.slice(0, 8)} 标记为“已确认收款”。
+              请确认是否将结算单 #{confirmSettlementTarget.id.slice(0, 8)} 标记为“已到账”。
             </p>
             <p className="text-xs text-white/50">确认后将不可继续修改该结算单。</p>
             <div className="flex justify-end gap-2">
@@ -3763,16 +3869,16 @@ export const OrdersScreen: React.FC = () => {
                   const { error } = await confirmSettlementOrder(target.id);
                   setSubmittingConfirmSettlement(false);
                   if (error) {
-                    setPageNotice({ type: 'error', text: `确认收款失败：${error.message}` });
+                    setPageNotice({ type: 'error', text: `确认到账失败：${error.message}` });
                     return;
                   }
                   setConfirmSettlementTarget(null);
-                  setPageNotice({ type: 'success', text: '结算单已确认收款' });
+                  setPageNotice({ type: 'success', text: '结算单已确认到账' });
                 }}
                 disabled={submittingConfirmSettlement}
                 className="px-4 py-2 rounded-xl border border-green-400/30 bg-green-500/20 text-green-100 font-semibold disabled:opacity-60"
               >
-                {submittingConfirmSettlement ? '提交中...' : '确认收款'}
+                {submittingConfirmSettlement ? '提交中...' : '确认到账'}
               </button>
             </div>
           </div>

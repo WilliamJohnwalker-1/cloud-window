@@ -123,6 +123,8 @@ export default function OrdersScreen() {
   const [retailStoreId, setRetailStoreId] = useState<string | null>(null);
   const [distributionOrderDate, setDistributionOrderDate] = useState(getTodayBusinessDate());
   const [settlementOrderDate, setSettlementOrderDate] = useState(getTodayBusinessDate());
+  const [settlementAmountInput, setSettlementAmountInput] = useState('');
+  const [settlementNote, setSettlementNote] = useState('');
   const [returnModalVisible, setReturnModalVisible] = useState(false);
   const [returnStoreId, setReturnStoreId] = useState<string | null>(null);
   const [returnOrderDate, setReturnOrderDate] = useState(getTodayBusinessDate());
@@ -180,9 +182,21 @@ export default function OrdersScreen() {
     return '折扣总价';
   };
 
+  const getSettlementDisplayAmount = useCallback((order: Order): number => {
+    if (order.order_kind !== 'settlement') {
+      return Number(order.total_discount_amount || 0);
+    }
+    const paymentAmount = Number(order.payment_amount || 0);
+    if (Number.isFinite(paymentAmount) && paymentAmount > 0) {
+      return paymentAmount;
+    }
+    return Number(order.total_discount_amount || 0);
+  }, []);
+
   const getAcceptedOrderStatusLabel = (kind: Order['order_kind']): string => {
     if (kind === 'purchase') return '已到货';
     if (kind === 'external') return '已签收';
+    if (kind === 'settlement') return '已到账';
     return '已接单';
   };
 
@@ -495,6 +509,24 @@ export default function OrdersScreen() {
       return list
         .slice()
         .sort((left, right) => {
+          const leftTime = new Date(resolveOrderFilterDate(left)).getTime();
+          const rightTime = new Date(resolveOrderFilterDate(right)).getTime();
+          if (rightTime !== leftTime) {
+            return rightTime - leftTime;
+          }
+          return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+        });
+    }
+
+    if (selectedOrderKind === 'settlement') {
+      return list
+        .slice()
+        .sort((left, right) => {
+          const leftUnreceived = !left.confirmed_at;
+          const rightUnreceived = !right.confirmed_at;
+          if (leftUnreceived !== rightUnreceived) {
+            return leftUnreceived ? -1 : 1;
+          }
           const leftTime = new Date(resolveOrderFilterDate(left)).getTime();
           const rightTime = new Date(resolveOrderFilterDate(right)).getTime();
           if (rightTime !== leftTime) {
@@ -881,6 +913,8 @@ export default function OrdersScreen() {
   const resetSettlementForm = () => {
     setRetailStoreId(null);
     setSettlementOrderDate(getTodayBusinessDate());
+    setSettlementAmountInput('');
+    setSettlementNote('');
     setRetailCart(new Map());
     setRetailQtyInputMode(new Map());
     setRetailQtyEditingKey(null);
@@ -934,6 +968,23 @@ export default function OrdersScreen() {
         return reservedQty > 0;
       });
   }, [editingSettlementOrderId, orders, products, retailStoreId, storeInventory, stores]);
+
+  const settlementComputedAmount = useMemo(() => {
+    if (!retailStoreId || retailCart.size === 0) return 0;
+    const selectedStore = stores.find((store) => store.id === retailStoreId);
+    return Array.from(retailCart.entries()).reduce((sum, [productId, qty]) => {
+      const product = products.find((item) => item.id === productId);
+      if (!product) return sum;
+      const storeOverride = storeProductPrices.find((entry) => entry.store_id === retailStoreId && entry.product_id === productId);
+      const resolvedPrice = resolvePrice({
+        price: Number(product.price || 0),
+        discount_price: product.discount_price,
+        discount_rate: selectedStore?.discount_rate,
+        override_price: storeOverride?.override_price,
+      }).price;
+      return sum + resolvedPrice * qty;
+    }, 0);
+  }, [products, retailCart, retailStoreId, storeProductPrices, stores]);
 
   const handleCreateReturnOrder = async (): Promise<void> => {
     if (!returnStoreId) {
@@ -1374,9 +1425,9 @@ export default function OrdersScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
             <Text style={[styles.orderKindTag, { color: getOrderKindTagColor(item.order_kind), marginTop: 0 }]}>{getOrderKindLabel(item.order_kind)}</Text>
             {item.order_kind === 'settlement' && (
-              <View style={[styles.settlementBadge, { backgroundColor: item.confirmed_at ? Colors.successBg : Colors.warningBg }]}>
+              <View style={[styles.settlementBadge, { backgroundColor: item.confirmed_at ? Colors.successBg : Colors.warningBg }]}> 
                 <Text style={[styles.settlementBadgeText, { color: item.confirmed_at ? Colors.success : Colors.warning }]}>
-                  {item.confirmed_at ? '已确认' : '未确认'}
+                  {item.confirmed_at ? '已到账' : '未到账'}
                 </Text>
               </View>
             )}
@@ -1394,7 +1445,7 @@ export default function OrdersScreen() {
             <Text style={[styles.orderDate, { color: theme.textTertiary }]}>{new Date(item.created_at).toLocaleDateString('zh-CN')}</Text>
           )}
           {item.order_kind === 'settlement' && item.confirmed_at && (
-            <Text style={[styles.orderBusinessDate, { color: theme.textSecondary }]}>确认: {new Date(item.confirmed_at).toLocaleString('zh-CN')}</Text>
+            <Text style={[styles.orderBusinessDate, { color: theme.textSecondary }]}>到账: {new Date(item.confirmed_at).toLocaleString('zh-CN')}</Text>
           )}
         </View>
       </View>
@@ -1418,6 +1469,12 @@ export default function OrdersScreen() {
           <Text style={[styles.orderMeta, { color: theme.textSecondary }]}>业务日期: {item.order_date}</Text>
         </View>
       ) : null}
+      {item.order_kind === 'settlement' && item.payment_note ? (
+        <View style={styles.orderMetaContainer}>
+          <PackageCheck size={14} color={theme.textTertiary} style={{ marginRight: 4 }} />
+          <Text style={[styles.orderMeta, { color: theme.textSecondary }]}>备注: {item.payment_note}</Text>
+        </View>
+      ) : null}
       <View style={styles.orderItemsSummary}>
         <Text style={[styles.orderItemsSummaryText, { color: theme.textSecondary }]}>
           共 {item.items.length} 种商品，{item.items.reduce((sum, i) => sum + Number(i.quantity || 0), 0)} 件
@@ -1433,7 +1490,7 @@ export default function OrdersScreen() {
 
       <View style={styles.orderTotals}>
         <Text style={[styles.detailText, { color: theme.textSecondary }]}>零售总价: {Number(item.total_retail_amount).toFixed(2)}元</Text>
-        <Text style={styles.totalText}>{getOrderTotalLabel(item.order_kind)}: {Number(item.total_discount_amount).toFixed(2)}元</Text>
+        <Text style={styles.totalText}>{getOrderTotalLabel(item.order_kind)}: {getSettlementDisplayAmount(item).toFixed(2)}元</Text>
       </View>
 
       <View style={styles.orderActions}>
@@ -1482,6 +1539,8 @@ export default function OrdersScreen() {
                   setEditingSettlementOrderId(item.id);
                   setRetailStoreId(item.store_id || null);
                   setSettlementOrderDate(item.order_date || '');
+                  setSettlementAmountInput(String(getSettlementDisplayAmount(item).toFixed(2)));
+                  setSettlementNote(item.payment_note || '');
                   const initialCart = new Map<string, number>();
                   item.items.forEach(i => initialCart.set(i.product_id, i.quantity));
                   setRetailCart(initialCart);
@@ -1495,7 +1554,7 @@ export default function OrdersScreen() {
               <TouchableOpacity
                 style={styles.acceptOrderButton}
                 onPress={() => {
-                  Alert.alert('确认收款', `确定要确认结算单 #${item.id.slice(0, 8)} 的收款吗？确认后将不可修改。`, [
+                  Alert.alert('确认到账', `确定要确认结算单 #${item.id.slice(0, 8)} 已到账吗？确认后将不可修改。`, [
                     { text: '取消', style: 'cancel' },
                     {
                       text: '确认',
@@ -1504,7 +1563,7 @@ export default function OrdersScreen() {
                         if (error) {
                           Toast.show({ type: 'error', text1: '确认失败', text2: getErrorMessageZh(error) });
                         } else {
-                          Toast.show({ type: 'success', text1: '成功', text2: '结算单已确认收款' });
+                          Toast.show({ type: 'success', text1: '成功', text2: '结算单已确认到账' });
                           fetchOrders();
                         }
                       }
@@ -1512,7 +1571,7 @@ export default function OrdersScreen() {
                   ]);
                 }}
               >
-                <Text style={styles.acceptOrderButtonText}>确认收款</Text>
+                <Text style={styles.acceptOrderButtonText}>确认到账</Text>
               </TouchableOpacity>
             )}
           </>
@@ -2898,10 +2957,7 @@ export default function OrdersScreen() {
                   共 {Array.from(retailCart.values()).reduce((a, b) => a + b, 0)} 件
                 </Text>
                 <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2 }}>
-                  合计: {Array.from(retailCart.entries()).reduce((sum, [id, qty]) => {
-                    const p = products.find(p => p.id === id);
-                    return sum + (p?.price || 0) * qty;
-                  }, 0).toFixed(2)}元
+                  合计: {settlementComputedAmount.toFixed(2)}元
                 </Text>
                 {(() => {
                   if (!editingSettlementOrderId) return null;
@@ -2922,6 +2978,46 @@ export default function OrdersScreen() {
                   if (added === 0 && removed === 0) return <Text style={{ color: Colors.warning, fontSize: 11, marginTop: 2, fontWeight: '600' }}>无修改</Text>;
                   return <Text style={{ color: Colors.warning, fontSize: 11, marginTop: 2, fontWeight: '600' }}>新增 {added} 件, 减少 {removed} 件</Text>;
                 })()}
+                <TextInput
+                  value={settlementAmountInput}
+                  onChangeText={setSettlementAmountInput}
+                  placeholder="实际到账金额（选填，不填按合计）"
+                  placeholderTextColor={theme.textTertiary}
+                  keyboardType="decimal-pad"
+                  style={[
+                    styles.modalInput,
+                    {
+                      backgroundColor: theme.surfaceSecondary,
+                      color: theme.textPrimary,
+                      marginTop: 10,
+                      minHeight: 40,
+                    },
+                  ]}
+                />
+                {(() => {
+                  const amount = Number(settlementAmountInput);
+                  if (!settlementAmountInput.trim() || !Number.isFinite(amount)) return null;
+                  const diff = Number((amount - settlementComputedAmount).toFixed(2));
+                  if (diff === 0) return null;
+                  return <Text style={{ color: Colors.warning, fontSize: 11, marginTop: 2, fontWeight: '600' }}>金额差值: {diff > 0 ? '+' : ''}{diff.toFixed(2)} 元（请在备注说明原因）</Text>;
+                })()}
+                <TextInput
+                  value={settlementNote}
+                  onChangeText={setSettlementNote}
+                  placeholder="备注（选填，可填写结算门店/差值原因）"
+                  placeholderTextColor={theme.textTertiary}
+                  style={[
+                    styles.modalInput,
+                    {
+                      backgroundColor: theme.surfaceSecondary,
+                      color: theme.textPrimary,
+                      marginTop: 8,
+                      minHeight: 72,
+                      textAlignVertical: 'top',
+                    },
+                  ]}
+                  multiline
+                />
               </View>
               <TouchableOpacity
                 style={[styles.confirmButtonWrap, { flex: 1 }, (!retailStoreId || retailCart.size === 0 || submittingRetailOrder) && styles.disabledButton]}
@@ -2938,7 +3034,8 @@ export default function OrdersScreen() {
                   });
                   
                   if (editingSettlementOrderId) {
-                    const { error } = await editSettlementOrder(editingSettlementOrderId, items);
+                    const parsedAmount = settlementAmountInput.trim() ? Number(settlementAmountInput) : undefined;
+                    const { error } = await editSettlementOrder(editingSettlementOrderId, items, parsedAmount, settlementNote);
                     setSubmittingRetailOrder(false);
                     if (error) {
                       Toast.show({ type: 'error', text1: '修改失败', text2: getErrorMessageZh(error) });
@@ -2949,7 +3046,8 @@ export default function OrdersScreen() {
                       fetchOrders();
                     }
                   } else {
-                    const { error } = await createSettlementOrder(retailStoreId, items, settlementOrderDate);
+                    const parsedAmount = settlementAmountInput.trim() ? Number(settlementAmountInput) : undefined;
+                    const { error } = await createSettlementOrder(retailStoreId, items, settlementOrderDate, parsedAmount, settlementNote);
                     setSubmittingRetailOrder(false);
                     if (error) {
                       Toast.show({ type: 'error', text1: '建单失败', text2: getErrorMessageZh(error) });
