@@ -531,8 +531,19 @@ interface AppState {
   createBatchOrders: (items: CartCreateItem[], storeId?: string | null, orderDate?: string) => Promise<{ error: Error | null }>;
   createPurchaseOrder: (items: PurchaseOrderCreateItem[]) => Promise<{ orderIds?: string[]; error: Error | null }>;
   confirmPurchaseDelivery: (orderId: string) => Promise<{ error: Error | null }>;
-  createSettlementOrder: (storeId: string, items: CashierCreateItem[], orderDate?: string) => Promise<{ orderId?: string; error: Error | null }>;
-  editSettlementOrder: (orderId: string, items: CashierCreateItem[]) => Promise<{ error: Error | null }>;
+  createSettlementOrder: (
+    storeId: string,
+    items: CashierCreateItem[],
+    orderDate?: string,
+    settlementAmount?: number,
+    settlementNote?: string,
+  ) => Promise<{ orderId?: string; error: Error | null }>;
+  editSettlementOrder: (
+    orderId: string,
+    items: CashierCreateItem[],
+    settlementAmount?: number,
+    settlementNote?: string,
+  ) => Promise<{ error: Error | null }>;
   confirmSettlementOrder: (orderId: string) => Promise<{ error: Error | null }>;
   createExternalOrder: (
     items: CashierCreateItem[],
@@ -3083,7 +3094,7 @@ export const useAppStore = create<AppState>()(
         }
       },
 
-      createSettlementOrder: async (storeId, items, orderDate) => {
+      createSettlementOrder: async (storeId, items, orderDate, settlementAmount, settlementNote) => {
         const { user, products, stores, storeProductPrices } = get();
         if (!user) return { error: new Error('未登录') };
         if (!(user.role === 'admin' || user.role === 'super_admin' || user.role === 'finance')) return { error: new Error('当前角色无结算建单权限') };
@@ -3100,6 +3111,11 @@ export const useAppStore = create<AppState>()(
 
         const requestId = createRequestId(user.id);
         const normalizedOrderDate = orderDate?.trim() ? orderDate : null;
+        const normalizedSettlementNote = settlementNote?.trim() ? settlementNote.trim() : null;
+        const normalizedSettlementAmount = settlementAmount == null ? null : Number(settlementAmount);
+        if (normalizedSettlementAmount != null && (!Number.isFinite(normalizedSettlementAmount) || normalizedSettlementAmount <= 0)) {
+          return { error: new Error('结算金额必须大于0') };
+        }
         const fallbackOrderDate = normalizedOrderDate || new Date().toISOString().slice(0, 10);
         try {
           const { data: orderId, error: rpcError } = await supabase.rpc('create_settlement_order_atomic', {
@@ -3109,6 +3125,14 @@ export const useAppStore = create<AppState>()(
             p_order_date: normalizedOrderDate,
           });
           if (!rpcError) {
+            if (orderId) {
+              const { error: metadataError } = await supabase.rpc('set_settlement_payment_meta_atomic', {
+                p_order_id: orderId,
+                p_total_amount: normalizedSettlementAmount,
+                p_payment_note: normalizedSettlementNote,
+              });
+              if (metadataError) throw metadataError;
+            }
             await Promise.all([get().fetchOrders(), get().fetchProducts(), get().fetchStoreInventory(storeId)]);
             return { orderId: orderId ? String(orderId) : undefined, error: null };
           }
@@ -3162,7 +3186,9 @@ export const useAppStore = create<AppState>()(
             store_id: storeId,
             request_id: requestId,
             total_retail_amount: totalRetail,
-            total_discount_amount: totalDiscount,
+            total_discount_amount: normalizedSettlementAmount ?? totalDiscount,
+            payment_amount: normalizedSettlementAmount ?? totalDiscount,
+            payment_note: normalizedSettlementNote,
             quantity: totalQuantity,
             order_kind: 'settlement' as const,
             status: 'pending' as const,
@@ -3246,6 +3272,13 @@ export const useAppStore = create<AppState>()(
           const { data: orderData, error: orderError } = orderInsert;
           if (orderError) throw orderError;
 
+          const { error: metadataError } = await supabase.rpc('set_settlement_payment_meta_atomic', {
+            p_order_id: orderData.id,
+            p_total_amount: normalizedSettlementAmount,
+            p_payment_note: normalizedSettlementNote,
+          });
+          if (metadataError) throw metadataError;
+
           const { error: itemError } = await supabase
             .from('order_items')
             .insert(orderItemsPayload.map((item) => ({ ...item, order_id: orderData.id })));
@@ -3317,7 +3350,7 @@ export const useAppStore = create<AppState>()(
         }
       },
 
-      editSettlementOrder: async (orderId, items) => {
+      editSettlementOrder: async (orderId, items, settlementAmount, settlementNote) => {
         const { user } = get();
         if (!user) return { error: new Error('未登录') };
         if (!(user.role === 'admin' || user.role === 'super_admin' || user.role === 'finance')) {
@@ -3332,6 +3365,12 @@ export const useAppStore = create<AppState>()(
         const invalidItem = payload.find((item) => !item.product_id || !Number.isFinite(item.quantity) || item.quantity <= 0);
         if (invalidItem) return { error: new Error('订单商品参数无效') };
 
+        const normalizedSettlementNote = settlementNote?.trim() ? settlementNote.trim() : null;
+        const normalizedSettlementAmount = settlementAmount == null ? null : Number(settlementAmount);
+        if (normalizedSettlementAmount != null && (!Number.isFinite(normalizedSettlementAmount) || normalizedSettlementAmount <= 0)) {
+          return { error: new Error('结算金额必须大于0') };
+        }
+
         try {
           const { orders } = get();
           const targetOrder = orders.find((order) => order.id === orderId) || null;
@@ -3340,6 +3379,13 @@ export const useAppStore = create<AppState>()(
             p_items: payload,
           });
           if (error) throw error;
+
+          const { error: metadataError } = await supabase.rpc('set_settlement_payment_meta_atomic', {
+            p_order_id: orderId,
+            p_total_amount: normalizedSettlementAmount,
+            p_payment_note: normalizedSettlementNote,
+          });
+          if (metadataError) throw metadataError;
 
           const refreshTasks: Array<Promise<void>> = [get().fetchOrders()];
           if (targetOrder?.store_id) {
@@ -3360,10 +3406,21 @@ export const useAppStore = create<AppState>()(
         }
 
         try {
-          const { error } = await supabase.rpc('confirm_settlement_order_atomic', {
+          const { error: receiptError } = await supabase.rpc('confirm_settlement_receipt_atomic', {
             p_order_id: orderId,
           });
-          if (error) throw error;
+          if (receiptError) {
+            const message = String(receiptError.message || '').toLowerCase();
+            const missingNewRpc = message.includes('could not find the function public.confirm_settlement_receipt_atomic');
+            if (!missingNewRpc) {
+              throw receiptError;
+            }
+
+            const { error: legacyError } = await supabase.rpc('confirm_settlement_order_atomic', {
+              p_order_id: orderId,
+            });
+            if (legacyError) throw legacyError;
+          }
 
           const financeStore = useFinanceStore.getState();
           await Promise.all([
