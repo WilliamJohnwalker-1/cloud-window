@@ -137,6 +137,7 @@ export const OrdersScreen: React.FC = () => {
   const [detailCache, setDetailCache] = useState<Record<string, (typeof orders)[number]>>({});
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
+  const [debouncedSearchKeyword, setDebouncedSearchKeyword] = useState('');
   const [cart, setCart] = useState<Map<string, CartDraftItem>>(new Map());
   const [statsRange, setStatsRange] = useState<StatsRange>('month');
   const [rangeStartDate, setRangeStartDate] = useState('');
@@ -649,20 +650,20 @@ export const OrdersScreen: React.FC = () => {
         result = result.filter((p) => p.city_id === store.city_id);
       }
     }
-    const keyword = searchKeyword.trim().toLowerCase();
+    const keyword = debouncedSearchKeyword.toLowerCase();
     if (!keyword) return result;
     return result.filter((product) => {
       const haystack = [product.name, product.barcode || '', product.city_name || ''].join(' ').toLowerCase();
       return haystack.includes(keyword);
     });
-  }, [products, searchKeyword, selectedStoreId, stores]);
+  }, [debouncedSearchKeyword, products, selectedStoreId, stores]);
 
   const filteredSettlementProducts = useMemo(() => {
     if (!settlementStoreId) return [];
     const selectedStore = stores.find((store) => store.id === settlementStoreId);
     if (!selectedStore) return [];
 
-    const keyword = searchKeyword.trim().toLowerCase();
+    const keyword = debouncedSearchKeyword.toLowerCase();
     return products
       .filter((product) => product.city_id === selectedStore.city_id)
       .filter((product) => {
@@ -676,7 +677,7 @@ export const OrdersScreen: React.FC = () => {
         const haystack = [product.name, product.barcode || '', product.city_name || ''].join(' ').toLowerCase();
         return haystack.includes(keyword);
       });
-  }, [products, searchKeyword, settlementStoreId, storeInventory, stores]);
+  }, [debouncedSearchKeyword, products, settlementStoreId, storeInventory, stores]);
 
   const filteredReturnProducts = useMemo(() => {
     if (!returnStoreId) return [];
@@ -720,7 +721,7 @@ export const OrdersScreen: React.FC = () => {
     const selectedStore = stores.find((store) => store.id === editSettlementTarget.store_id);
     if (!selectedStore) return [];
 
-    const keyword = searchKeyword.trim().toLowerCase();
+    const keyword = debouncedSearchKeyword.toLowerCase();
     return products
       .filter((product) => product.city_id === selectedStore.city_id)
       .filter((product) => {
@@ -728,7 +729,7 @@ export const OrdersScreen: React.FC = () => {
         const haystack = [product.name, product.barcode || '', product.city_name || ''].join(' ').toLowerCase();
         return haystack.includes(keyword);
       });
-  }, [products, searchKeyword, editSettlementTarget, stores]);
+  }, [debouncedSearchKeyword, products, editSettlementTarget, stores]);
 
   const editSettlementTotalAmount = useMemo(() => {
     if (!editSettlementTarget?.store_id || editSettlementCart.size === 0) return 0;
@@ -937,13 +938,29 @@ export const OrdersScreen: React.FC = () => {
   }, [selectedOrderKind]);
 
   useEffect(() => {
+    const normalized = searchKeyword.trim();
+    if (!normalized) {
+      setDebouncedSearchKeyword('');
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchKeyword(normalized);
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [searchKeyword]);
+
+  useEffect(() => {
     setCurrentPage(1);
   }, [
     filter,
     rangeEndDate,
     rangeStartDate,
     refundViewFilter,
-    searchKeyword,
+    debouncedSearchKeyword,
     selectedFilterCityId,
     selectedFilterProvinceId,
     selectedFilterStoreId,
