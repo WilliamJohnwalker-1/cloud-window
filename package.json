@@ -1,6 +1,6 @@
 {
   "name": "inventory-app",
-  "version": "2.2.26",
+  "version": "2.2.27",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
