@@ -248,8 +248,8 @@ Before committing:
 
 ## RELEASE NOTES
 
-- Current mobile baseline: `v2.2.26`
-- Current web baseline: `v1.3.28`
+- Current mobile baseline: `v2.2.27`
+- Current web baseline: `v1.3.29`
 - Latest business-date alignment wave: 双端供货单新增业务日期录入；订单页与报表中供货单+结算单时间筛选统一优先 `order_date`，历史空值回退 `created_at` 对应日期；供货单卡片创建时间改弱化展示（有业务日期时默认不展示）
 - Order split baseline: 手动建单 = `distribution`（折扣价 + 5倍数）；收款台扫码建单 = `retail`（零售价 + 粒度1 + 支付链路）
 - Payment integration status: Web 已接入，真实支付联调/回归 **pending**
@@ -290,7 +290,7 @@ Before committing:
 - Latest mobile supabase-connectivity wave: 增加移动端 Supabase 代理优先链路（`https://pay.yunchuang888888.com/supabase`）并新增网络错误回退直连策略；Worker 新增 `/supabase/*` 透明转发，绕开部分网络环境下 `*.supabase.co` 连接重置导致的登录失败。
 - Latest v9.3 material-cost + purchase-delete-reversal wave: 新增 `migrate-v9.3-purchase-delete-reversal-and-material-cost.sql`（`products.material_cost` 字段、一次性成本+辅料成本联动成本重算触发器、已确认进货删单库存日志补齐与采购成本负向红冲、删单后累计成本重算）；双端商品新增/编辑补齐辅料成本维护；订单/未到货时间口径继续收口为“业务日期优先（东八区默认当天）”；双端库存页补齐店铺维度实时订阅刷新。
 - Latest v2.2.25/v1.3.27 patch wave: 修复 v9.3 迁移函数中对 `order_items.unit_cost` 已删列的回写（避免确认到货时报 `column unit_cost does not exist`）；Web 置顶入口从顶部按钮改为右下角浮动按钮，支持下滑后一键回顶。
-- Latest v2.2.26/v1.3.28 settlement-receipt wave: 新增 `migrate-v9.4-settlement-receipt-amount-and-note.sql`（结算单金额/备注维护 RPC + 到账确认 RPC）；双端结算建单补齐“备注（选填）”；双端结算改单支持维护实际到账金额并可备注差值原因；结算单卡片支持直接展示备注；结算单排序改为“未到账优先置顶，已到账按业务日期优先（空值回退 created_at）”；结算确认文案统一为“确认到账”。
+- Latest v2.2.27/v1.3.29 settlement+order-perf wave: 新增 `migrate-v9.4-settlement-receipt-amount-and-note.sql`（结算单金额/备注维护 RPC + 到账确认 RPC）；双端结算建单补齐“备注（选填）”；双端结算改单支持维护实际到账金额并可备注差值原因；结算单卡片支持直接展示备注；结算单排序改为“未到账优先置顶，已到账按业务日期优先（空值回退 created_at）”；结算确认文案统一为“确认到账”；双端订单拉取改为分块增量加载并补齐搜索去抖，修复大数据量下“显示不全 + 搜索卡顿”。
 - v2.1.5 changelog should be treated as a merged block: avatar library/feedback optimization + search box/layout stability optimization + release pipeline hardening.
 - Worker publish strategy: **do not manually deploy from local workflow**; code is synced via repository automation.
 - Android build release flow:
