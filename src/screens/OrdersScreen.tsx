@@ -137,6 +137,7 @@ export default function OrdersScreen() {
   const [submittingRetailOrder, setSubmittingRetailOrder] = useState(false);
   const [editingSettlementOrderId, setEditingSettlementOrderId] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
+  const [debouncedOrderSearchText, setDebouncedOrderSearchText] = useState('');
   const [modalSearchText, setModalSearchText] = useState('');
   const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [quantityInputMode, setQuantityInputMode] = useState<Map<string, string>>(new Map());
@@ -247,6 +248,22 @@ export default function OrdersScreen() {
       fetchStoreProductPrices(orderModalStoreId);
     }
   }, [orderModalStoreId, fetchStoreProductPrices]);
+
+  useEffect(() => {
+    const normalized = searchText.trim();
+    if (!normalized) {
+      setDebouncedOrderSearchText('');
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setDebouncedOrderSearchText(normalized);
+    }, 220);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [searchText]);
   useEffect(() => {
     if (retailStoreId) {
       fetchStoreInventory(retailStoreId);
@@ -497,8 +514,8 @@ export default function OrdersScreen() {
 
   const filteredOrders = useMemo(() => {
     let list = [...rangedOrders];
-    if (searchText.trim()) {
-      const lowerSearch = searchText.toLowerCase().trim();
+    if (debouncedOrderSearchText) {
+      const lowerSearch = debouncedOrderSearchText.toLowerCase();
       list = list.filter((o) => {
         const shortId = o.id.slice(0, 8).toLowerCase();
         const storeName = (o.store_name || '').toLowerCase();
@@ -537,7 +554,7 @@ export default function OrdersScreen() {
     }
 
     return list;
-  }, [rangedOrders, resolveOrderFilterDate, searchText, selectedOrderKind]);
+  }, [debouncedOrderSearchText, rangedOrders, resolveOrderFilterDate, selectedOrderKind]);
 
   const rangedPurchaseOrders = useMemo(() => {
     return filteredPurchaseOrders.filter((order) => matchesStatsRange(resolvePurchaseOrderFilterDate(order)));
@@ -545,8 +562,8 @@ export default function OrdersScreen() {
 
   const displayPurchaseOrders = useMemo(() => {
     let list = [...rangedPurchaseOrders];
-    if (searchText.trim()) {
-      const lowerSearch = searchText.toLowerCase().trim();
+    if (debouncedOrderSearchText) {
+      const lowerSearch = debouncedOrderSearchText.toLowerCase();
       list = list.filter((o) => {
         const shortId = o.id.slice(0, 8).toLowerCase();
         const storeName = (o.store_name || '').toLowerCase();
@@ -565,7 +582,7 @@ export default function OrdersScreen() {
         const rightDate = right.order_date?.trim() ? `${right.order_date}T00:00:00` : right.created_at;
         return new Date(rightDate).getTime() - new Date(leftDate).getTime();
       });
-  }, [rangedPurchaseOrders, searchText]);
+  }, [debouncedOrderSearchText, rangedPurchaseOrders]);
 
   const monthlyProductStats = useMemo(() => {
     const map = new Map<string, { name: string; quantity: number }>();
@@ -1398,7 +1415,7 @@ export default function OrdersScreen() {
   }, [
     rangeEndDate,
     rangeStartDate,
-    searchText,
+    debouncedOrderSearchText,
     selectedOrderCityId,
     selectedOrderKind,
     selectedOrderProvinceId,
