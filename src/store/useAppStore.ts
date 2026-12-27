@@ -470,6 +470,7 @@ type StoreInventoryChangePayload = {
 
 let inventoryRealtimeChannel: ReturnType<typeof supabase.channel> | null = null;
 let inventoryRealtimeStoreId: string | null = null;
+let ordersFetchToken = 0;
 
 interface AppState {
   user: Profile | null;
@@ -1551,6 +1552,9 @@ export const useAppStore = create<AppState>()(
         const { user } = get();
         if (!user) return;
 
+        const currentFetchToken = ++ordersFetchToken;
+        const ordersPageSize = 300;
+
         const orderSelect = `
             *,
             cities(name),
@@ -1562,15 +1566,26 @@ export const useAppStore = create<AppState>()(
             )
           `;
 
-        let query = supabase
-          .from('orders')
-          .select(orderSelect);
+        const buildOrdersQuery = () => {
+          let query = supabase
+            .from('orders')
+            .select(orderSelect);
 
-        query = applyOrdersDateFilters(query, startDate, endDate);
+          query = applyOrdersDateFilters(query, startDate, endDate);
+          return query;
+        };
 
-        const { data, error } = await query
-          .order('created_at', { ascending: false })
-          .limit(1000);
+        const fetchOrdersChunk = async (from: number, to: number) => {
+          return buildOrdersQuery()
+            .order('created_at', { ascending: false })
+            .range(from, to);
+        };
+
+        const mapVisibleOrders = (rows: OrderRow[]) => rows
+          .map(mapOrder)
+          .filter((o) => (user.role === 'distributor' ? o.distributor_id === user.id : true));
+
+        const { data, error } = await fetchOrdersChunk(0, ordersPageSize - 1);
 
         if (error || !data) return;
 
@@ -1588,15 +1603,7 @@ export const useAppStore = create<AppState>()(
               )),
             );
 
-            let refreshQuery = supabase
-              .from('orders')
-              .select(orderSelect);
-
-            refreshQuery = applyOrdersDateFilters(refreshQuery, startDate, endDate);
-
-            const { data: refreshedRows, error: refreshedError } = await refreshQuery
-              .order('created_at', { ascending: false })
-              .limit(1000);
+            const { data: refreshedRows, error: refreshedError } = await fetchOrdersChunk(0, ordersPageSize - 1);
 
             if (!refreshedError && refreshedRows) {
               rows = refreshedRows as OrderRow[];
@@ -1604,8 +1611,37 @@ export const useAppStore = create<AppState>()(
           }
         }
 
-        const mapped = rows.map(mapOrder).filter((o) => (user.role === 'distributor' ? o.distributor_id === user.id : true));
-        set({ orders: mapped });
+        if (currentFetchToken !== ordersFetchToken) {
+          return;
+        }
+
+        let allRows = rows;
+        set({ orders: mapVisibleOrders(allRows) });
+
+        if (rows.length < ordersPageSize) {
+          return;
+        }
+
+        let offset = ordersPageSize;
+        while (currentFetchToken === ordersFetchToken) {
+          const { data: nextRows, error: nextError } = await fetchOrdersChunk(offset, offset + ordersPageSize - 1);
+          if (nextError || !nextRows || nextRows.length === 0) {
+            break;
+          }
+
+          allRows = allRows.concat(nextRows as OrderRow[]);
+          if (currentFetchToken !== ordersFetchToken) {
+            break;
+          }
+
+          set({ orders: mapVisibleOrders(allRows) });
+
+          if (nextRows.length < ordersPageSize) {
+            break;
+          }
+
+          offset += ordersPageSize;
+        }
       },
 
       fetchStores: async () => {
@@ -3522,9 +3558,7 @@ export const useAppStore = create<AppState>()(
             store_id: storeId,
             order_kind: 'distribution' as const,
             total_retail_amount: totalRetail,
-            total_discount_amount: normalizedSettlementAmount ?? totalDiscount,
-            payment_amount: normalizedSettlementAmount ?? totalDiscount,
-            payment_note: normalizedSettlementNote,
+            total_discount_amount: totalDiscount,
             order_date: normalizedOrderDate,
           };
 
@@ -3605,8 +3639,6 @@ export const useAppStore = create<AppState>()(
 
           const { data: orderData, error: orderError } = orderInsert;
           if (orderError) throw orderError;
-
-          await applySettlementMeta(orderData.id);
 
           const { error: orderItemsError } = await supabase
             .from('order_items')
